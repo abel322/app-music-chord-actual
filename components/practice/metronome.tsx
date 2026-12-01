@@ -95,14 +95,21 @@ function getClickLevel(sub: SubdivType, beatInMeasure: number, subIndex: number)
     return 'subdivision'
   }
 
+  // Golpe 0 (1ª subdivisión del pulso): clic principal ('downbeat' en el tiempo 1 del compás, 'beat' en los demás pulsos)
   if (subIndex === 0) {
     return beatInMeasure === 0 ? 'downbeat' : 'beat'
   }
 
-  // Tresillos de Semicorchea (3 + 3): sub-acento medio en golpe 4 (mitad exacta del pulso)
-  // Seisillos (sub === 6) mantiene únicamente el acento principal en golpe 1
-  if (sub === 'tresillos-semicorchea' && subIndex === 3) {
-    return 'micro-accent'
+  // Seisillos (6): agrupación única de 6 subdivisiones parejas (1 - 2 - 3 - 4 - 5 - 6).
+  // Golpes 1, 2, 3, 4 y 5 suenan TODOS con clic suave uniforme ('subdivision'), SIN sub-acento en el golpe 4 (subIndex === 3).
+  if (sub === 6) {
+    return 'subdivision'
+  }
+
+  // Tresillos de Semicorch. ('tresillos-semicorchea'): 2 grupos de 3 (1 - 2 - 3 | [4] - 5 - 6).
+  // Golpe 3 (4ª subdivisión del pulso, inicio del 2º tresillo) lleva sub-acento medio ('micro-accent').
+  if (sub === 'tresillos-semicorchea') {
+    return subIndex === 3 ? 'micro-accent' : 'subdivision'
   }
 
   if (sub === 8 && subIndex === 4) {
@@ -276,14 +283,22 @@ export function Metronome() {
 
   // Refs to maintain real-time values in audio loop without re-triggering effects
   const bpmRef = useRef(bpm)
+  bpmRef.current = bpm
   const numeratorRef = useRef(numerator)
+  numeratorRef.current = numerator
   const subdivisionRef = useRef(subdivision)
+  subdivisionRef.current = subdivision
   const volumeRef = useRef(volume)
+  volumeRef.current = volume
   const isMutedRef = useRef(isMuted)
+  isMutedRef.current = isMuted
   const soundProfileRef = useRef(soundProfile)
+  soundProfileRef.current = soundProfile
   
   const isPolyrhythmActiveRef = useRef(isPolyrhythmActive)
+  isPolyrhythmActiveRef.current = isPolyrhythmActive
   const rhythmBRef = useRef(rhythmB)
+  rhythmBRef.current = rhythmB
 
   // Track previous settings for dynamic on-the-fly tempo & subdivision changes
   const prevBpmRef = useRef(bpm)
@@ -291,15 +306,8 @@ export function Metronome() {
   const wasPlayingRef = useRef(false)
   const lastStepTimeRef = useRef(0)
 
-  // Update refs when state changes
-  useEffect(() => { bpmRef.current = bpm; setBpmInput(bpm.toString()) }, [bpm])
-  useEffect(() => { numeratorRef.current = numerator }, [numerator])
-  useEffect(() => { subdivisionRef.current = subdivision }, [subdivision])
-  useEffect(() => { volumeRef.current = volume }, [volume])
-  useEffect(() => { isMutedRef.current = isMuted }, [isMuted])
-  useEffect(() => { soundProfileRef.current = soundProfile }, [soundProfile])
-  useEffect(() => { isPolyrhythmActiveRef.current = isPolyrhythmActive }, [isPolyrhythmActive])
-  useEffect(() => { rhythmBRef.current = rhythmB }, [rhythmB])
+  // Sync BPM text input when numeric BPM state changes
+  useEffect(() => { setBpmInput(bpm.toString()) }, [bpm])
 
   // Synchronize on-the-fly BPM or Subdivision changes immediately without phase drift
   useEffect(() => {
@@ -309,10 +317,11 @@ export function Metronome() {
 
     if (wasPlayingRef.current && isPlaying && ctx && (tempoChanged || subdivChanged)) {
       const now = ctx.currentTime
+      const cutoffTime = now + 0.005
 
-      // Cancel already-queued lookahead clicks strictly in the future so the new subdivision takes effect cleanly
+      // Cancel all queued lookahead clicks at or after `cutoffTime` so old accents never leak
       scheduledVoicesRef.current.forEach((voice) => {
-        if (voice.time > now + 0.005) {
+        if (voice.time >= cutoffTime) {
           voice.cancel()
           scheduledVoicesRef.current.delete(voice)
         }
@@ -321,18 +330,27 @@ export function Metronome() {
       const prevTicks = getTicksPerBeat(prevSubdivisionRef.current)
       const currentTicks = getTicksPerBeat(subdivision)
       const prevStepDuration = 60.0 / (prevBpmRef.current * prevTicks)
-      const newStepDuration = 60.0 / (bpm * currentTicks)
+      const newBeatDuration = 60.0 / bpm
+      const newStepDuration = newBeatDuration / currentTicks
 
       // Exact fractional beat position at `now`
       const continuousPrevStep =
         currentStepRef.current - (nextStepTimeRef.current - now) / prevStepDuration
       const continuousBeat = Math.max(0, continuousPrevStep / prevTicks)
-      const continuousNewStep = continuousBeat * currentTicks
-      const nextNewStep = Math.ceil(continuousNewStep + 0.02)
-      const delayToNext = (nextNewStep - continuousNewStep) * newStepDuration
+      const wholeBeats = Math.floor(continuousBeat)
+      const beatFrac = continuousBeat - wholeBeats
 
-      currentStepRef.current = nextNewStep
-      nextStepTimeRef.current = now + Math.max(0.005, delayToNext)
+      const beatAnchorStep = wholeBeats * currentTicks
+      const beatAnchorTime = now - beatFrac * newBeatDuration
+
+      // Schedule from the first step >= cutoffTime (strictly disjoint from preserved clicks < cutoffTime)
+      const stepsFromAnchor = Math.max(
+        0,
+        Math.ceil((cutoffTime - beatAnchorTime) / newStepDuration)
+      )
+
+      currentStepRef.current = beatAnchorStep + stepsFromAnchor
+      nextStepTimeRef.current = beatAnchorTime + stepsFromAnchor * newStepDuration
 
       // Scale Rhythm B pointer if BPM changed
       if (isPolyrhythmActive && tempoChanged) {
@@ -397,25 +415,25 @@ export function Metronome() {
 
     const masterVol = volumeRef.current
     let toneVolume = masterVol
-    let frequency = 800
+    let frequency = 840
     let decayTime = 0.06
 
     if (clickLevel === 'downbeat') {
-      frequency = 1000
+      frequency = 1050
       toneVolume = masterVol * 1.0
-      decayTime = 0.08
+      decayTime = 0.075
     } else if (clickLevel === 'beat') {
-      frequency = 800
-      toneVolume = masterVol * 0.75
+      frequency = 840
+      toneVolume = masterVol * 0.78
       decayTime = 0.06
     } else if (clickLevel === 'micro-accent') {
-      frequency = 700
-      toneVolume = masterVol * 0.55
+      frequency = 680
+      toneVolume = masterVol * 0.52
       decayTime = 0.05
-    } else { // subdivision
-      frequency = 550
-      toneVolume = masterVol * 0.25
-      decayTime = 0.04
+    } else { // subdivision (uniform soft click)
+      frequency = 520
+      toneVolume = masterVol * 0.22
+      decayTime = 0.036
     }
 
     if (soundProfileRef.current === 'woodblock') {
@@ -465,19 +483,36 @@ export function Metronome() {
     const voiceEntry = {
       time: playTime,
       cancel: () => {
+        // Disconnect & mute GainNodes first so no sound can leak even if osc.stop() throws before playTime
         try {
-          osc.stop()
-          osc.disconnect()
+          gainNode.gain.cancelScheduledValues(0)
+          gainNode.gain.setValueAtTime(0, 0)
           gainNode.disconnect()
-          if (oscRing) {
-            oscRing.stop()
-            oscRing.disconnect()
-          }
-          if (gainRing) {
-            gainRing.disconnect()
-          }
         } catch {
-          // Ignore if already stopped
+          // Ignore
+        }
+        try {
+          osc.disconnect()
+          osc.stop()
+        } catch {
+          // Ignore if not started or already stopped
+        }
+        if (gainRing) {
+          try {
+            gainRing.gain.cancelScheduledValues(0)
+            gainRing.gain.setValueAtTime(0, 0)
+            gainRing.disconnect()
+          } catch {
+            // Ignore
+          }
+        }
+        if (oscRing) {
+          try {
+            oscRing.disconnect()
+            oscRing.stop()
+          } catch {
+            // Ignore
+          }
         }
       },
     }
@@ -715,6 +750,11 @@ export function Metronome() {
   const handleResetCounters = () => {
     setTotalClicks(0)
     setTotalMeasures(0)
+  }
+
+  const handleSelectSubdivision = (nextSub: SubdivType) => {
+    subdivisionRef.current = nextSub
+    setSubdivision(nextSub)
   }
 
   const ticksCount = getTicksPerBeat(subdivision)
@@ -988,7 +1028,7 @@ export function Metronome() {
               {REGULAR_SUBDIVISIONS.map((subOption) => (
                 <button
                   key={String(subOption.value)}
-                  onClick={() => setSubdivision(subOption.value)}
+                  onClick={() => handleSelectSubdivision(subOption.value)}
                   className={cn(
                     "py-2 px-1.5 min-h-[38px] flex items-center justify-center text-center leading-tight rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
                     subdivision === subOption.value
@@ -1005,7 +1045,7 @@ export function Metronome() {
               {PATTERN_SUBDIVISIONS.map((subOption) => (
                 <button
                   key={String(subOption.value)}
-                  onClick={() => setSubdivision(subOption.value)}
+                  onClick={() => handleSelectSubdivision(subOption.value)}
                   className={cn(
                     "py-2 px-1.5 min-h-[38px] flex items-center justify-center text-center leading-tight rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
                     subdivision === subOption.value
