@@ -197,10 +197,10 @@ export function RhythmNotation({ subdivision }: RhythmNotationProps) {
             <rect x="12" y="18" width="76.5" height="2" />
           </svg>
         )
-      case 'galopa-inversa':
+      case 'galopa':
         return (
           <svg viewBox="0 0 50 40" className="w-10 h-8 text-current" fill="currentColor">
-            {/* Galopa Inversa: Corchea + 2 Semicorcheas */}
+            {/* Galopa: Corchea + 2 Semicorcheas [0, 0.5, 0.75] (1 · y a) */}
             <ellipse cx="10" cy="32" rx="3.5" ry="2.5" transform="rotate(-20 10 32)" />
             <rect x="13" y="10" width="1.5" height="22" />
 
@@ -212,14 +212,14 @@ export function RhythmNotation({ subdivision }: RhythmNotationProps) {
 
             {/* Barra corchea (toda) */}
             <rect x="13" y="10" width="33.5" height="3" />
-            {/* Barra semicorchea (solo las ultimas 2) */}
+            {/* Barra semicorchea (solo las últimas 2) */}
             <rect x="29" y="15" width="17.5" height="3" />
           </svg>
         )
-      case 'galopa':
+      case 'galopa-inversa':
         return (
           <svg viewBox="0 0 50 40" className="w-10 h-8 text-current" fill="currentColor">
-            {/* Galopa: 2 Semicorcheas + Corchea */}
+            {/* Galopa Invertida: 2 Semicorcheas + Corchea [0, 0.25, 0.5] (1 e y ·) */}
             <ellipse cx="10" cy="32" rx="3.5" ry="2.5" transform="rotate(-20 10 32)" />
             <rect x="13" y="10" width="1.5" height="22" />
 

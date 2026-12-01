@@ -27,8 +27,8 @@ const REGULAR_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> 
 ]
 
 const PATTERN_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> = [
-  { label: 'Galopa Invertida', value: 'galopa-inversa' },
   { label: 'Galopa', value: 'galopa' },
+  { label: 'Galopa Invertida', value: 'galopa-inversa' },
   { label: 'Síncopa', value: 'sincopa' },
   { label: 'Shuffle / Swing', value: 'shuffle' },
   { label: 'Saltillo', value: 'saltillo' },
@@ -36,78 +36,138 @@ const PATTERN_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> 
   { label: 'Dosillos', value: 'dosillos' },
 ]
 
+interface RhythmSpec {
+  offsets: readonly number[] // Fracciones exactas dentro del pulso (0.0 a < 1.0)
+  active: readonly boolean[] // Indica si dispara clic de audio en ese instante
+  labels: readonly string[]  // Sílabas/números de conteo visual ("1" en [0] toma el nº del pulso)
+}
+
+const RHYTHM_SPECS: Record<SubdivType, RhythmSpec> = {
+  // --- REGULARES ---
+  1: {
+    offsets: [0],
+    active: [true],
+    labels: ['1'],
+  },
+  'off-beat': {
+    offsets: [0, 0.5],
+    active: [false, true],
+    labels: ['·', 'y'],
+  },
+  2: {
+    offsets: [0, 0.5],
+    active: [true, true],
+    labels: ['1', 'y'],
+  },
+  3: {
+    offsets: [0, 1 / 3, 2 / 3],
+    active: [true, true, true],
+    labels: ['1', '2', '3'],
+  },
+  4: {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, true, true, true],
+    labels: ['1', 'e', 'y', 'a'],
+  },
+  5: {
+    offsets: [0, 0.2, 0.4, 0.6, 0.8],
+    active: [true, true, true, true, true],
+    labels: ['1', '2', '3', '4', '5'],
+  },
+  6: {
+    offsets: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6],
+    active: [true, true, true, true, true, true],
+    labels: ['1', '2', '3', '4', '5', '6'],
+  },
+  'tresillos-semicorchea': {
+    offsets: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6],
+    active: [true, true, true, true, true, true],
+    labels: ['1', '2', '3', '4', '5', '6'],
+  },
+  7: {
+    offsets: [0, 1 / 7, 2 / 7, 3 / 7, 4 / 7, 5 / 7, 6 / 7],
+    active: [true, true, true, true, true, true, true],
+    labels: ['1', '2', '3', '4', '5', '6', '7'],
+  },
+  8: {
+    offsets: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
+    active: [true, true, true, true, true, true, true, true],
+    labels: ['1', '2', '3', '4', '5', '6', '7', '8'],
+  },
+
+  // --- PATRONES / IRREGULARES ---
+  // Galopa (Corchea + 2 Semicorcheas): offsets activos [0, 0.5, 0.75]
+  'galopa': {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, false, true, true],
+    labels: ['1', '·', 'y', 'a'],
+  },
+  // Galopa Invertida (2 Semicorcheas + Corchea): offsets activos [0, 0.25, 0.5]
+  'galopa-inversa': {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, true, true, false],
+    labels: ['1', 'e', 'y', '·'],
+  },
+  // Síncopa (Semicorchea + Corchea + Semicorchea): offsets activos [0, 0.25, 0.75]
+  'sincopa': {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, true, false, true],
+    labels: ['1', 'e', '·', 'a'],
+  },
+  // Shuffle / Swing (Tresillo con silencio en el medio): offsets activos [0, 2/3]
+  'shuffle': {
+    offsets: [0, 1 / 3, 2 / 3],
+    active: [true, false, true],
+    labels: ['1', '·', 'a'],
+  },
+  // Saltillo (Corchea con puntillo + Semicorchea): offsets activos [0, 0.75]
+  'saltillo': {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, false, false, true],
+    labels: ['1', '·', '·', 'a'],
+  },
+  // Saltillo Invertido (Semicorchea + Corchea con puntillo): offsets activos [0, 0.25]
+  'saltillo-invertido': {
+    offsets: [0, 0.25, 0.5, 0.75],
+    active: [true, true, false, false],
+    labels: ['1', 'e', '·', '·'],
+  },
+  // Dosillos (2 notas equidistantes por pulso): offsets activos [0, 0.5]
+  'dosillos': {
+    offsets: [0, 0.5],
+    active: [true, true],
+    labels: ['1', 'y'],
+  },
+}
+
 function getTicksPerBeat(sub: SubdivType): number {
-  switch (sub) {
-    case 1:
-      return 1
-    case 'off-beat':
-    case 2:
-    case 'dosillos':
-      return 2
-    case 3:
-    case 'shuffle':
-      return 3
-    case 4:
-    case 'galopa-inversa':
-    case 'galopa':
-    case 'sincopa':
-    case 'saltillo':
-    case 'saltillo-invertido':
-      return 4
-    case 5:
-      return 5
-    case 6:
-    case 'tresillos-semicorchea':
-      return 6
-    case 7:
-      return 7
-    case 8:
-      return 8
-  }
+  return RHYTHM_SPECS[sub].offsets.length
 }
 
 function isSubdivisionSilenced(sub: SubdivType, subIndex: number): boolean {
-  switch (sub) {
-    case 'off-beat':
-      return subIndex === 0 // Contratiempo (&)
-    case 'galopa-inversa':
-      return subIndex === 1 // Corchea + 2 Semicorcheas (0, _, 2, 3)
-    case 'galopa':
-      return subIndex === 3 // 2 Semicorcheas + Corchea (0, 1, 2, _)
-    case 'sincopa':
-      return subIndex === 2 // Semicorchea + Corchea + Semicorchea (0, 1, _, 3)
-    case 'shuffle':
-      return subIndex === 1 // Tresillo 1 - _ - 3: toca en 0 y 2/3 del pulso
-    case 'saltillo':
-      return subIndex === 1 || subIndex === 2 // 3/4 + 1/4: toca en 0 y 0.75 del pulso
-    case 'saltillo-invertido':
-      return subIndex === 2 || subIndex === 3 // 1/4 + 3/4: toca en 0 y 0.25 del pulso
-    default:
-      return false
+  return !RHYTHM_SPECS[sub].active[subIndex]
+}
+
+function getSlotLabel(sub: SubdivType, beatIdx: number, subIdx: number): string {
+  const base = RHYTHM_SPECS[sub].labels[subIdx] ?? ''
+  if (subIdx === 0 && base === '1') {
+    return String(beatIdx + 1)
   }
+  return base
 }
 
 function getClickLevel(sub: SubdivType, beatInMeasure: number, subIndex: number): ClickLevel {
-  if (sub === 'sincopa') {
-    if (subIndex === 1) {
-      return beatInMeasure === 0 ? 'downbeat' : 'beat'
-    }
-    return 'subdivision'
-  }
-
-  // Golpe 0 (1ª subdivisión del pulso): clic principal ('downbeat' en el tiempo 1 del compás, 'beat' en los demás pulsos)
+  // Golpe 0 (offset === 0.0): siempre marca el pulso real del compás ('downbeat' en tiempo 1, 'beat' en los demás)
   if (subIndex === 0) {
     return beatInMeasure === 0 ? 'downbeat' : 'beat'
   }
 
-  // Seisillos (6): agrupación única de 6 subdivisiones parejas (1 - 2 - 3 - 4 - 5 - 6).
-  // Golpes 1, 2, 3, 4 y 5 suenan TODOS con clic suave uniforme ('subdivision'), SIN sub-acento en el golpe 4 (subIndex === 3).
+  // Seisillos (6): agrupación única de 6 subdivisiones parejas (1 - 2 - 3 - 4 - 5 - 6), SIN sub-acento en índice 3
   if (sub === 6) {
     return 'subdivision'
   }
 
-  // Tresillos de Semicorch. ('tresillos-semicorchea'): 2 grupos de 3 (1 - 2 - 3 | [4] - 5 - 6).
-  // Golpe 3 (4ª subdivisión del pulso, inicio del 2º tresillo) lleva sub-acento medio ('micro-accent').
+  // Tresillos de Semicorch. ('tresillos-semicorchea'): 2 grupos de 3 (1 - 2 - 3 | [4] - 5 - 6), sub-acento medio en índice 3
   if (sub === 'tresillos-semicorchea') {
     return subIndex === 3 ? 'micro-accent' : 'subdivision'
   }
@@ -269,15 +329,17 @@ export function Metronome() {
   const audioContextRef = useRef<AudioContext | null>(null)
   const timerIdRef = useRef<NodeJS.Timeout | null>(null)
   
-  // Pointers for Primary Rhythm
-  const nextStepTimeRef = useRef<number>(0)
-  const currentStepRef = useRef<number>(0)
+  // Beat-anchored pointers for Primary Rhythm (`slotTime = beatStartTime + offset * beatDuration`)
+  const beatIndexRef = useRef<number>(0)
+  const beatStartTimeRef = useRef<number>(0)
+  const nextSlotIndexRef = useRef<number>(0)
   
   // Pointers for Rhythm B (Polyrhythm)
   const nextStepTimeBRef = useRef<number>(0)
   const currentStepBRef = useRef<number>(0)
   
   const timeoutsRef = useRef<Set<NodeJS.Timeout>>(new Set())
+  const scheduledUiEventsRef = useRef<Set<{ time: number; id: NodeJS.Timeout }>>(new Set())
   const scheduledVoicesRef = useRef<Set<{ time: number; cancel: () => void }>>(new Set())
   const schedulerRef = useRef<(() => void) | null>(null)
 
@@ -304,7 +366,6 @@ export function Metronome() {
   const prevBpmRef = useRef(bpm)
   const prevSubdivisionRef = useRef<SubdivType>(subdivision)
   const wasPlayingRef = useRef(false)
-  const lastStepTimeRef = useRef(0)
 
   // Sync BPM text input when numeric BPM state changes
   useEffect(() => { setBpmInput(bpm.toString()) }, [bpm])
@@ -319,7 +380,7 @@ export function Metronome() {
       const now = ctx.currentTime
       const cutoffTime = now + 0.005
 
-      // Cancel all queued lookahead clicks at or after `cutoffTime` so old accents never leak
+      // 1. Cancel all queued lookahead audio clicks at or after `cutoffTime`
       scheduledVoicesRef.current.forEach((voice) => {
         if (voice.time >= cutoffTime) {
           voice.cancel()
@@ -327,30 +388,42 @@ export function Metronome() {
         }
       })
 
-      const prevTicks = getTicksPerBeat(prevSubdivisionRef.current)
-      const currentTicks = getTicksPerBeat(subdivision)
-      const prevStepDuration = 60.0 / (prevBpmRef.current * prevTicks)
+      // 2. Cancel all queued lookahead UI slot updates at or after `cutoffTime`
+      scheduledUiEventsRef.current.forEach((ev) => {
+        if (ev.time >= cutoffTime) {
+          clearTimeout(ev.id)
+          timeoutsRef.current.delete(ev.id)
+          scheduledUiEventsRef.current.delete(ev)
+        }
+      })
+
+      // 3. Preserve exact beat anchor and fractional position within the active beat
+      const prevBeatDuration = 60.0 / prevBpmRef.current
       const newBeatDuration = 60.0 / bpm
-      const newStepDuration = newBeatDuration / currentTicks
+      const relBeats = (now - beatStartTimeRef.current) / prevBeatDuration
+      const beatShift = Math.floor(relBeats)
+      const activeBeatIdx = Math.max(0, beatIndexRef.current + beatShift)
+      const beatFrac = Math.max(0, Math.min(0.999999, relBeats - beatShift))
+      const newBeatStartTime = now - beatFrac * newBeatDuration
 
-      // Exact fractional beat position at `now`
-      const continuousPrevStep =
-        currentStepRef.current - (nextStepTimeRef.current - now) / prevStepDuration
-      const continuousBeat = Math.max(0, continuousPrevStep / prevTicks)
-      const wholeBeats = Math.floor(continuousBeat)
-      const beatFrac = continuousBeat - wholeBeats
+      const newSpec = RHYTHM_SPECS[subdivision]
+      let foundSlot = -1
+      for (let s = 0; s < newSpec.offsets.length; s++) {
+        if (newBeatStartTime + newSpec.offsets[s] * newBeatDuration >= cutoffTime) {
+          foundSlot = s
+          break
+        }
+      }
 
-      const beatAnchorStep = wholeBeats * currentTicks
-      const beatAnchorTime = now - beatFrac * newBeatDuration
-
-      // Schedule from the first step >= cutoffTime (strictly disjoint from preserved clicks < cutoffTime)
-      const stepsFromAnchor = Math.max(
-        0,
-        Math.ceil((cutoffTime - beatAnchorTime) / newStepDuration)
-      )
-
-      currentStepRef.current = beatAnchorStep + stepsFromAnchor
-      nextStepTimeRef.current = beatAnchorTime + stepsFromAnchor * newStepDuration
+      if (foundSlot !== -1) {
+        beatIndexRef.current = activeBeatIdx
+        beatStartTimeRef.current = newBeatStartTime
+        nextSlotIndexRef.current = foundSlot
+      } else {
+        beatIndexRef.current = activeBeatIdx + 1
+        beatStartTimeRef.current = newBeatStartTime + newBeatDuration
+        nextSlotIndexRef.current = 0
+      }
 
       // Scale Rhythm B pointer if BPM changed
       if (isPolyrhythmActive && tempoChanged) {
@@ -558,7 +631,7 @@ export function Metronome() {
     }
   }
 
-  // Web Audio precise scheduler loop with look-ahead
+  // Web Audio precise scheduler loop driven by exact fractional offsets (`beatStartTime + offset * beatDuration`)
   const scheduler = () => {
     const ctx = audioContextRef.current
     if (!ctx) return
@@ -567,53 +640,65 @@ export function Metronome() {
     const lookahead = 25.0 // polling frequency (ms)
 
     // 1. Process Primary Rhythm (Rhythm A)
-    while (nextStepTimeRef.current < ctx.currentTime + scheduleAheadTime) {
-      const step = currentStepRef.current
+    while (true) {
       const currentSub = subdivisionRef.current
       const currentNum = numeratorRef.current
       const beatDuration = 60.0 / bpmRef.current
-      const ticksPerBeat = getTicksPerBeat(currentSub)
-      const stepDuration = beatDuration / ticksPerBeat
+      const spec = RHYTHM_SPECS[currentSub]
+      const slotCount = spec.offsets.length
 
-      const beatInMeasure = Math.floor(step / ticksPerBeat) % currentNum
-      const subIndex = step % ticksPerBeat
-      
-      // Counter Updates on the exact tick
+      if (nextSlotIndexRef.current >= slotCount) {
+        beatStartTimeRef.current += beatDuration
+        beatIndexRef.current += 1
+        nextSlotIndexRef.current = 0
+        continue
+      }
+
+      const subIndex = nextSlotIndexRef.current
+      const offset = spec.offsets[subIndex]
+      const slotTime = beatStartTimeRef.current + offset * beatDuration
+
+      if (slotTime >= ctx.currentTime + scheduleAheadTime) {
+        break
+      }
+
+      const beatInMeasure = beatIndexRef.current % currentNum
+      const shouldPlay = spec.active[subIndex]
+      const clickLevel = getClickLevel(currentSub, beatInMeasure, subIndex)
+
+      // Counter Updates & Polyrhythm Sync at exact start of beat (`subIndex === 0`, `offset === 0`)
       if (subIndex === 0) {
-        // Run update on UI thread later via setTimeout
-        const delayMs = (nextStepTimeRef.current - ctx.currentTime) * 1000
+        const delayMs = (slotTime - ctx.currentTime) * 1000
         const counterTimeout = setTimeout(() => {
-          setTotalClicks(c => c + 1)
+          setTotalClicks((c) => c + 1)
           if (beatInMeasure === 0) {
-            setTotalMeasures(m => m + 1)
+            setTotalMeasures((m) => m + 1)
           }
+          timeoutsRef.current.delete(counterTimeout)
         }, Math.max(0, delayMs))
         timeoutsRef.current.add(counterTimeout)
 
-        // Perfect Sync for Polyrhythm B at the start of every measure
         if (beatInMeasure === 0 && isPolyrhythmActiveRef.current) {
-          nextStepTimeBRef.current = nextStepTimeRef.current
+          nextStepTimeBRef.current = slotTime
           currentStepBRef.current = 0
         }
       }
 
-      const shouldPlay = !isSubdivisionSilenced(currentSub, subIndex)
-      const clickLevel = getClickLevel(currentSub, beatInMeasure, subIndex)
-
       if (shouldPlay) {
-        playClick(nextStepTimeRef.current, clickLevel)
+        playClick(slotTime, clickLevel)
       }
 
-      lastStepTimeRef.current = nextStepTimeRef.current
-
-      // UI Flash Updates
-      const delayMs = (nextStepTimeRef.current - ctx.currentTime) * 1000
-      const stepDurationMs = stepDuration * 1000
-      const flashDuration = Math.min(80, stepDurationMs * 0.4)
-      const tickRate = bpmRef.current * ticksPerBeat
+      // UI Syllable & Beat Highlight Updates synchronized with `slotTime`
+      const nextOffset = subIndex + 1 < slotCount ? spec.offsets[subIndex + 1] : 1.0
+      const slotDurationMs = (nextOffset - offset) * beatDuration * 1000
+      const delayMs = (slotTime - ctx.currentTime) * 1000
+      const flashDuration = Math.min(85, Math.max(35, slotDurationMs * 0.45))
+      const tickRate = bpmRef.current * slotCount
       const swingOnSubdivision = tickRate <= 240
 
+      const uiEntry = { time: slotTime, id: null as unknown as NodeJS.Timeout }
       const timeoutId = setTimeout(() => {
+        scheduledUiEventsRef.current.delete(uiEntry)
         setActiveBeat(beatInMeasure)
         setActiveSubdivision(subIndex)
 
@@ -637,11 +722,12 @@ export function Metronome() {
         timeoutsRef.current.delete(timeoutId)
       }, Math.max(0, delayMs))
 
+      uiEntry.id = timeoutId
+      scheduledUiEventsRef.current.add(uiEntry)
       timeoutsRef.current.add(timeoutId)
 
-      // Advance Primary Scheduler
-      nextStepTimeRef.current += stepDuration
-      currentStepRef.current++
+      // Advance slot pointer within current beat
+      nextSlotIndexRef.current += 1
     }
 
     // 2. Process Secondary Rhythm (Rhythm B) if active
@@ -691,6 +777,7 @@ export function Metronome() {
       }
       timeoutsRef.current.forEach((id) => clearTimeout(id))
       timeoutsRef.current.clear()
+      scheduledUiEventsRef.current.clear()
       scheduledVoicesRef.current.forEach((v) => v.cancel())
       scheduledVoicesRef.current.clear()
 
@@ -709,15 +796,11 @@ export function Metronome() {
       
       // Start slightly in the future to allow setup
       const startTime = ctx.currentTime + 0.05
-      nextStepTimeRef.current = startTime
+      beatIndexRef.current = 0
+      beatStartTimeRef.current = startTime
+      nextSlotIndexRef.current = 0
       nextStepTimeBRef.current = startTime
-      lastStepTimeRef.current = ctx.currentTime
-      currentStepRef.current = 0
       currentStepBRef.current = 0
-      
-      // Optional: reset counters on play start. (We don't do it so they can accumulate until explicitly reset)
-      // setTotalClicks(0)
-      // setTotalMeasures(0)
 
       setIsPlaying(true)
       scheduler()
@@ -894,23 +977,37 @@ export function Metronome() {
           Estructura del Compás ({numerator}/{denominator})
         </p>
         
-        <div className="flex justify-center gap-3 flex-wrap">
+        <div className="flex justify-center gap-2.5 flex-wrap">
           {Array.from({ length: numerator }).map((_, beatIdx) => {
-            const isCurrent = activeBeat === beatIdx
+            const isCurrent = isPlaying && activeBeat === beatIdx
             const isFirstBeat = beatIdx === 0
             
             return (
-              <div key={beatIdx} className="flex flex-col items-center gap-1.5">
+              <div
+                key={beatIdx}
+                className={cn(
+                  "flex flex-col items-center gap-2 px-2.5 py-2 rounded-2xl border transition-colors duration-150",
+                  isCurrent
+                    ? isFirstBeat
+                      ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-400/50 dark:border-emerald-700/60"
+                      : "bg-primary-50/40 dark:bg-primary-950/20 border-primary-400/40 dark:border-primary-700/50"
+                    : "bg-gray-50/70 dark:bg-gray-900/40 border-gray-200/70 dark:border-gray-800/70"
+                )}
+              >
                 <motion.div
                   className={cn(
                     "w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm border-2 transition-all duration-105 relative",
                     isFirstBeat
                       ? isCurrent && flashActive
                         ? "bg-emerald-500 border-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.7)] scale-110"
-                        : "bg-emerald-50/20 dark:bg-emerald-950/10 border-emerald-500/40 text-emerald-600 dark:text-emerald-500"
+                        : isCurrent
+                          ? "bg-emerald-500/20 border-emerald-500 text-emerald-700 dark:text-emerald-300"
+                          : "bg-emerald-50/20 dark:bg-emerald-950/10 border-emerald-500/40 text-emerald-600 dark:text-emerald-500"
                       : isCurrent && flashActive
                         ? "bg-primary-500 border-primary-500 text-white shadow-[0_0_12px_rgba(139,92,246,0.6)] scale-108"
-                        : "bg-gray-50 dark:bg-gray-800/40 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400"
+                        : isCurrent
+                          ? "bg-primary-500/20 border-primary-500 text-primary-700 dark:text-primary-300"
+                          : "bg-gray-50 dark:bg-gray-800/40 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400"
                   )}
                   animate={{ scale: isCurrent && flashActive ? 1.1 : 1.0 }}
                   transition={{ duration: 0.05 }}
@@ -918,38 +1015,51 @@ export function Metronome() {
                   {beatIdx + 1}
                 </motion.div>
 
-                {ticksCount > 1 && (
-                  <div className="flex gap-1 justify-center">
-                    {Array.from({ length: ticksCount }).map((_, subIdx) => {
-                      const isSubActive = isCurrent && activeSubdivision === subIdx && flashActive
-                      const isSilenced = isSubdivisionSilenced(subdivision, subIdx)
-                      const clickLvl = getClickLevel(subdivision, beatIdx, subIdx)
+                <div
+                  className={cn(
+                    "flex items-center justify-center",
+                    ticksCount <= 4 ? "gap-1" : "gap-0.5"
+                  )}
+                >
+                  {Array.from({ length: ticksCount }).map((_, subIdx) => {
+                    const isSlotNow = isCurrent && activeSubdivision === subIdx
+                    const isSilenced = isSubdivisionSilenced(subdivision, subIdx)
+                    const clickLvl = getClickLevel(subdivision, beatIdx, subIdx)
+                    const label = getSlotLabel(subdivision, beatIdx, subIdx)
+                    const isSecondTripletStart =
+                      subdivision === 'tresillos-semicorchea' && subIdx === 3
 
-                      return (
-                        <div
-                          key={subIdx}
-                          className={cn(
-                            "w-2 h-2 rounded-full transition-all duration-100",
-                            subdivision === 'tresillos-semicorchea' && subIdx === 3 && "ml-1",
-                            isSubActive && !isSilenced
+                    return (
+                      <span
+                        key={subIdx}
+                        className={cn(
+                          "inline-flex items-center justify-center rounded-md border font-mono font-bold leading-none transition-all duration-75",
+                          ticksCount <= 4
+                            ? "min-w-[20px] h-5 px-1 text-[11px]"
+                            : ticksCount <= 6
+                              ? "min-w-[18px] h-5 px-1 text-[10px]"
+                              : "min-w-[16px] h-[18px] px-0.5 text-[10px]",
+                          isSecondTripletStart && "ml-1",
+                          isSilenced
+                            ? "opacity-35 bg-gray-100 dark:bg-gray-800/60 border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400"
+                            : isSlotNow
                               ? clickLvl === 'downbeat'
-                                ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)] scale-125"
-                                : clickLvl === 'beat'
-                                  ? "bg-primary-500 shadow-[0_0_5px_rgba(139,92,246,0.6)] scale-125"
-                                  : clickLvl === 'micro-accent'
-                                    ? "bg-primary-500/90 shadow-[0_0_4px_rgba(139,92,246,0.5)] scale-110"
-                                    : "bg-primary-400/60 scale-100"
-                              : isSilenced
-                                ? "bg-transparent border border-dashed border-gray-400 dark:border-gray-600"
-                                : subdivision === 'tresillos-semicorchea' && subIdx === 3
-                                  ? "bg-primary-400/60 dark:bg-primary-500/50"
-                                  : "bg-gray-300 dark:bg-gray-750"
-                          )}
-                        />
-                      )
-                    })}
-                  </div>
-                )}
+                                ? "bg-emerald-500 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.75)] scale-110 z-10"
+                                : clickLvl === 'micro-accent'
+                                  ? "bg-cyan-500 border-cyan-400 text-white shadow-[0_0_10px_rgba(6,182,212,0.75)] scale-110 z-10"
+                                  : "bg-gradient-to-br from-primary-500 to-cyan-500 border-primary-400 text-white shadow-[0_0_10px_rgba(139,92,246,0.7)] scale-110 z-10"
+                              : isSecondTripletStart
+                                ? "bg-cyan-50 dark:bg-cyan-950/50 border-cyan-400/70 dark:border-cyan-600/70 text-cyan-700 dark:text-cyan-300 font-extrabold"
+                                : subIdx === 0
+                                  ? "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200"
+                                  : "bg-white/80 dark:bg-gray-800/70 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
+                        )}
+                      >
+                        {label}
+                      </span>
+                    )
+                  })}
+                </div>
               </div>
             )
           })}
