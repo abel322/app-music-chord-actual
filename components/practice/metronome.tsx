@@ -4,14 +4,113 @@ import { useState, useEffect, useRef } from 'react'
 import { Play, Square, Plus, Minus, Volume2, VolumeX, RefreshCw, Music, RotateCcw } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
-import { RhythmNotation } from './RhythmNotation'
+import { RhythmNotation, type SubdivType } from './RhythmNotation'
 
 // Types for metronome configuration
-type SubdivType = 1 | 'off-beat' | 2 | 3 | 4 | 6 | 8 | 'galopa-inversa' | 'galopa' | 'sincopa'
 type SoundProfile = 'woodblock' | 'sine' | 'cowbell'
+type ClickLevel = 'downbeat' | 'beat' | 'micro-accent' | 'subdivision'
 
 const NUMERATORS = [2, 3, 4, 5, 6, 7, 9, 12]
 const DENOMINATORS = [4, 8, 16]
+
+const REGULAR_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> = [
+  { label: 'Negras', value: 1 },
+  { label: 'Off-beat', value: 'off-beat' },
+  { label: 'Corcheas', value: 2 },
+  { label: 'Tresillos', value: 3 },
+  { label: 'Semicorch.', value: 4 },
+  { label: 'Quintillos', value: 5 },
+  { label: 'Seisillos', value: 6 },
+  { label: 'Tresillos de Semicorch.', value: 'tresillos-semicorchea' },
+  { label: 'Septillos', value: 7 },
+  { label: 'Fusas', value: 8 },
+]
+
+const PATTERN_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> = [
+  { label: 'Galopa Invertida', value: 'galopa-inversa' },
+  { label: 'Galopa', value: 'galopa' },
+  { label: 'Síncopa', value: 'sincopa' },
+  { label: 'Shuffle / Swing', value: 'shuffle' },
+  { label: 'Saltillo', value: 'saltillo' },
+  { label: 'Saltillo Invertido', value: 'saltillo-invertido' },
+  { label: 'Dosillos', value: 'dosillos' },
+]
+
+function getTicksPerBeat(sub: SubdivType): number {
+  switch (sub) {
+    case 1:
+      return 1
+    case 'off-beat':
+    case 2:
+    case 'dosillos':
+      return 2
+    case 3:
+    case 'shuffle':
+      return 3
+    case 4:
+    case 'galopa-inversa':
+    case 'galopa':
+    case 'sincopa':
+    case 'saltillo':
+    case 'saltillo-invertido':
+      return 4
+    case 5:
+      return 5
+    case 6:
+    case 'tresillos-semicorchea':
+      return 6
+    case 7:
+      return 7
+    case 8:
+      return 8
+  }
+}
+
+function isSubdivisionSilenced(sub: SubdivType, subIndex: number): boolean {
+  switch (sub) {
+    case 'off-beat':
+      return subIndex === 0 // Contratiempo (&)
+    case 'galopa-inversa':
+      return subIndex === 1 // Corchea + 2 Semicorcheas (0, _, 2, 3)
+    case 'galopa':
+      return subIndex === 3 // 2 Semicorcheas + Corchea (0, 1, 2, _)
+    case 'sincopa':
+      return subIndex === 2 // Semicorchea + Corchea + Semicorchea (0, 1, _, 3)
+    case 'shuffle':
+      return subIndex === 1 // Tresillo 1 - _ - 3: toca en 0 y 2/3 del pulso
+    case 'saltillo':
+      return subIndex === 1 || subIndex === 2 // 3/4 + 1/4: toca en 0 y 0.75 del pulso
+    case 'saltillo-invertido':
+      return subIndex === 2 || subIndex === 3 // 1/4 + 3/4: toca en 0 y 0.25 del pulso
+    default:
+      return false
+  }
+}
+
+function getClickLevel(sub: SubdivType, beatInMeasure: number, subIndex: number): ClickLevel {
+  if (sub === 'sincopa') {
+    if (subIndex === 1) {
+      return beatInMeasure === 0 ? 'downbeat' : 'beat'
+    }
+    return 'subdivision'
+  }
+
+  if (subIndex === 0) {
+    return beatInMeasure === 0 ? 'downbeat' : 'beat'
+  }
+
+  // Tresillos de Semicorchea (3 + 3): sub-acento medio en golpe 4 (mitad exacta del pulso)
+  // Seisillos (sub === 6) mantiene únicamente el acento principal en golpe 1
+  if (sub === 'tresillos-semicorchea' && subIndex === 3) {
+    return 'micro-accent'
+  }
+
+  if (sub === 8 && subIndex === 4) {
+    return 'micro-accent'
+  }
+
+  return 'subdivision'
+}
 
 // ----------------------------------------------------------------------
 // 1. UI Subcomponents
@@ -172,6 +271,8 @@ export function Metronome() {
   const currentStepBRef = useRef<number>(0)
   
   const timeoutsRef = useRef<Set<NodeJS.Timeout>>(new Set())
+  const scheduledVoicesRef = useRef<Set<{ time: number; cancel: () => void }>>(new Set())
+  const schedulerRef = useRef<(() => void) | null>(null)
 
   // Refs to maintain real-time values in audio loop without re-triggering effects
   const bpmRef = useRef(bpm)
@@ -184,9 +285,10 @@ export function Metronome() {
   const isPolyrhythmActiveRef = useRef(isPolyrhythmActive)
   const rhythmBRef = useRef(rhythmB)
 
-  // Track previous settings for dynamic on-the-fly tempo changes
+  // Track previous settings for dynamic on-the-fly tempo & subdivision changes
   const prevBpmRef = useRef(bpm)
   const prevSubdivisionRef = useRef<SubdivType>(subdivision)
+  const wasPlayingRef = useRef(false)
   const lastStepTimeRef = useRef(0)
 
   // Update refs when state changes
@@ -199,43 +301,69 @@ export function Metronome() {
   useEffect(() => { isPolyrhythmActiveRef.current = isPolyrhythmActive }, [isPolyrhythmActive])
   useEffect(() => { rhythmBRef.current = rhythmB }, [rhythmB])
 
-  // Synchronize on-the-fly BPM or Subdivision changes immediately
+  // Synchronize on-the-fly BPM or Subdivision changes immediately without phase drift
   useEffect(() => {
     const ctx = audioContextRef.current
-    if (isPlaying && ctx) {
-      const currentTicks = (typeof subdivision === 'string' && subdivision !== 'off-beat') ? 4 : (subdivision === 'off-beat' ? 2 : subdivision)
-      const newStepDuration = 60.0 / (bpm * currentTicks)
-      
-      const elapsed = ctx.currentTime - lastStepTimeRef.current
-      const prevTicks = (typeof prevSubdivisionRef.current === 'string' && prevSubdivisionRef.current !== 'off-beat') ? 4 : (prevSubdivisionRef.current === 'off-beat' ? 2 : prevSubdivisionRef.current)
-      const prevStepDuration = 60.0 / (prevBpmRef.current * prevTicks)
-      
-      let fraction = elapsed / prevStepDuration
-      if (isNaN(fraction) || fraction < 0) fraction = 0
-      if (fraction > 0.95) fraction = 0.95 // avoid scheduling in the past
-      
-      const remaining = newStepDuration * (1 - fraction)
-      const oldNextStepTime = nextStepTimeRef.current
-      nextStepTimeRef.current = ctx.currentTime + Math.max(0.01, remaining)
+    const tempoChanged = prevBpmRef.current !== bpm
+    const subdivChanged = prevSubdivisionRef.current !== subdivision
 
-      // Adjust Rhythm B pointer by the same amount to keep them in sync locally
-      if (isPolyrhythmActive) {
-        const diff = nextStepTimeRef.current - oldNextStepTime
-        nextStepTimeBRef.current += diff
+    if (wasPlayingRef.current && isPlaying && ctx && (tempoChanged || subdivChanged)) {
+      const now = ctx.currentTime
+
+      // Cancel already-queued lookahead clicks strictly in the future so the new subdivision takes effect cleanly
+      scheduledVoicesRef.current.forEach((voice) => {
+        if (voice.time > now + 0.005) {
+          voice.cancel()
+          scheduledVoicesRef.current.delete(voice)
+        }
+      })
+
+      const prevTicks = getTicksPerBeat(prevSubdivisionRef.current)
+      const currentTicks = getTicksPerBeat(subdivision)
+      const prevStepDuration = 60.0 / (prevBpmRef.current * prevTicks)
+      const newStepDuration = 60.0 / (bpm * currentTicks)
+
+      // Exact fractional beat position at `now`
+      const continuousPrevStep =
+        currentStepRef.current - (nextStepTimeRef.current - now) / prevStepDuration
+      const continuousBeat = Math.max(0, continuousPrevStep / prevTicks)
+      const continuousNewStep = continuousBeat * currentTicks
+      const nextNewStep = Math.ceil(continuousNewStep + 0.02)
+      const delayToNext = (nextNewStep - continuousNewStep) * newStepDuration
+
+      currentStepRef.current = nextNewStep
+      nextStepTimeRef.current = now + Math.max(0.005, delayToNext)
+
+      // Scale Rhythm B pointer if BPM changed
+      if (isPolyrhythmActive && tempoChanged) {
+        const remainingB = Math.max(
+          0.005,
+          (nextStepTimeBRef.current - now) * (prevBpmRef.current / bpm)
+        )
+        nextStepTimeBRef.current = now + remainingB
       }
+
+      if (timerIdRef.current) {
+        clearTimeout(timerIdRef.current)
+        timerIdRef.current = null
+      }
+      schedulerRef.current?.()
     }
-    
+
     prevBpmRef.current = bpm
     prevSubdivisionRef.current = subdivision
+    wasPlayingRef.current = isPlaying
   }, [bpm, subdivision, isPlaying, numerator, isPolyrhythmActive, rhythmB])
 
   // Mount check
   useEffect(() => {
     setMounted(true)
     const currentTimeout = timeoutsRef.current
+    const currentVoices = scheduledVoicesRef.current
     return () => {
       if (timerIdRef.current) clearTimeout(timerIdRef.current)
       currentTimeout.forEach((id) => clearTimeout(id))
+      currentVoices.forEach((v) => v.cancel())
       if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
         audioContextRef.current.close()
       }
@@ -253,20 +381,21 @@ export function Metronome() {
     return audioContextRef.current
   }
 
-  type ClickLevel = 'downbeat' | 'beat' | 'micro-accent' | 'subdivision'
-
   // Audio synthesis helper for primary rhythm
   const playClick = (time: number, clickLevel: ClickLevel) => {
     const ctx = audioContextRef.current
-    if (!ctx) return
+    if (!ctx || isMutedRef.current || volumeRef.current <= 0) return
 
+    const playTime = Math.max(time, ctx.currentTime)
     const osc = ctx.createOscillator()
     const gainNode = ctx.createGain()
+    let oscRing: OscillatorNode | null = null
+    let gainRing: GainNode | null = null
 
     osc.connect(gainNode)
     gainNode.connect(ctx.destination)
 
-    const masterVol = isMutedRef.current ? 0 : volumeRef.current
+    const masterVol = volumeRef.current
     let toneVolume = masterVol
     let frequency = 800
     let decayTime = 0.06
@@ -291,50 +420,74 @@ export function Metronome() {
 
     if (soundProfileRef.current === 'woodblock') {
       osc.type = 'triangle' 
-      osc.frequency.setValueAtTime(frequency * 1.6, time)
-      osc.frequency.exponentialRampToValueAtTime(frequency, time + 0.004)
+      osc.frequency.setValueAtTime(frequency * 1.6, playTime)
+      osc.frequency.exponentialRampToValueAtTime(frequency, playTime + 0.004)
       
-      gainNode.gain.setValueAtTime(0.001, time)
-      gainNode.gain.linearRampToValueAtTime(toneVolume, time + 0.002)
-      gainNode.gain.exponentialRampToValueAtTime(0.001, time + decayTime)
+      gainNode.gain.setValueAtTime(0.001, playTime)
+      gainNode.gain.linearRampToValueAtTime(toneVolume, playTime + 0.002)
+      gainNode.gain.exponentialRampToValueAtTime(0.001, playTime + decayTime)
     } else if (soundProfileRef.current === 'sine') {
       osc.type = 'sine' 
-      osc.frequency.setValueAtTime(frequency, time)
+      osc.frequency.setValueAtTime(frequency, playTime)
       
-      gainNode.gain.setValueAtTime(0.001, time)
-      gainNode.gain.linearRampToValueAtTime(toneVolume, time + 0.002)
-      gainNode.gain.exponentialRampToValueAtTime(0.001, time + decayTime)
+      gainNode.gain.setValueAtTime(0.001, playTime)
+      gainNode.gain.linearRampToValueAtTime(toneVolume, playTime + 0.002)
+      gainNode.gain.exponentialRampToValueAtTime(0.001, playTime + decayTime)
     } else {
       osc.type = 'square' 
-      osc.frequency.setValueAtTime(frequency, time)
+      osc.frequency.setValueAtTime(frequency, playTime)
       
-      gainNode.gain.setValueAtTime(0.001, time)
-      gainNode.gain.linearRampToValueAtTime(toneVolume, time + 0.002)
-      gainNode.gain.exponentialRampToValueAtTime(0.001, time + decayTime)
+      gainNode.gain.setValueAtTime(0.001, playTime)
+      gainNode.gain.linearRampToValueAtTime(toneVolume, playTime + 0.002)
+      gainNode.gain.exponentialRampToValueAtTime(0.001, playTime + decayTime)
 
-      const oscRing = ctx.createOscillator()
-      const gainRing = ctx.createGain()
+      oscRing = ctx.createOscillator()
+      gainRing = ctx.createGain()
       oscRing.type = 'sine'
-      oscRing.frequency.setValueAtTime(frequency * 1.48, time)
+      oscRing.frequency.setValueAtTime(frequency * 1.48, playTime)
       
-      gainRing.gain.setValueAtTime(0.001, time)
-      gainRing.gain.linearRampToValueAtTime(toneVolume * 0.3, time + 0.002)
-      gainRing.gain.exponentialRampToValueAtTime(0.001, time + decayTime * 0.8)
+      gainRing.gain.setValueAtTime(0.001, playTime)
+      gainRing.gain.linearRampToValueAtTime(toneVolume * 0.3, playTime + 0.002)
+      gainRing.gain.exponentialRampToValueAtTime(0.001, playTime + decayTime * 0.8)
       
       oscRing.connect(gainRing)
       gainRing.connect(ctx.destination)
-      oscRing.start(time)
-      oscRing.stop(time + decayTime)
+      oscRing.start(playTime)
+      oscRing.stop(playTime + decayTime)
+      const ringOscRef = oscRing
+      const ringGainRef = gainRing
       oscRing.onended = () => {
-        oscRing.disconnect()
-        gainRing.disconnect()
+        ringOscRef.disconnect()
+        ringGainRef.disconnect()
       }
     }
 
-    osc.start(time)
-    osc.stop(time + decayTime)
+    const voiceEntry = {
+      time: playTime,
+      cancel: () => {
+        try {
+          osc.stop()
+          osc.disconnect()
+          gainNode.disconnect()
+          if (oscRing) {
+            oscRing.stop()
+            oscRing.disconnect()
+          }
+          if (gainRing) {
+            gainRing.disconnect()
+          }
+        } catch {
+          // Ignore if already stopped
+        }
+      },
+    }
+    scheduledVoicesRef.current.add(voiceEntry)
+
+    osc.start(playTime)
+    osc.stop(playTime + decayTime)
 
     osc.onended = () => {
+      scheduledVoicesRef.current.delete(voiceEntry)
       osc.disconnect()
       gainNode.disconnect()
     }
@@ -343,8 +496,9 @@ export function Metronome() {
   // Audio synthesis helper for rhythm B (Polyrhythm)
   const playPolyrhythmClick = (time: number) => {
     const ctx = audioContextRef.current
-    if (!ctx || isMutedRef.current) return
+    if (!ctx || isMutedRef.current || volumeRef.current <= 0) return
 
+    const playTime = Math.max(time, ctx.currentTime)
     const osc = ctx.createOscillator()
     const gainNode = ctx.createGain()
     osc.connect(gainNode)
@@ -352,16 +506,16 @@ export function Metronome() {
 
     // Distinctive tone for Rhythm B (Triangle wave, lower pitch)
     osc.type = 'triangle'
-    osc.frequency.setValueAtTime(650, time) 
-    osc.frequency.exponentialRampToValueAtTime(500, time + 0.02)
+    osc.frequency.setValueAtTime(650, playTime) 
+    osc.frequency.exponentialRampToValueAtTime(500, playTime + 0.02)
     
     const vol = volumeRef.current * 0.6
-    gainNode.gain.setValueAtTime(0.001, time)
-    gainNode.gain.linearRampToValueAtTime(vol, time + 0.002)
-    gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.05)
+    gainNode.gain.setValueAtTime(0.001, playTime)
+    gainNode.gain.linearRampToValueAtTime(vol, playTime + 0.002)
+    gainNode.gain.exponentialRampToValueAtTime(0.001, playTime + 0.05)
 
-    osc.start(time)
-    osc.stop(time + 0.05)
+    osc.start(playTime)
+    osc.stop(playTime + 0.05)
     
     osc.onended = () => {
       osc.disconnect()
@@ -382,8 +536,10 @@ export function Metronome() {
       const step = currentStepRef.current
       const currentSub = subdivisionRef.current
       const currentNum = numeratorRef.current
-      
-      const ticksPerBeat = (typeof currentSub === 'string' && currentSub !== 'off-beat') ? 4 : (currentSub === 'off-beat' ? 2 : currentSub)
+      const beatDuration = 60.0 / bpmRef.current
+      const ticksPerBeat = getTicksPerBeat(currentSub)
+      const stepDuration = beatDuration / ticksPerBeat
+
       const beatInMeasure = Math.floor(step / ticksPerBeat) % currentNum
       const subIndex = step % ticksPerBeat
       
@@ -406,29 +562,8 @@ export function Metronome() {
         }
       }
 
-      let shouldPlay = true
-      if (currentSub === 'off-beat' && subIndex === 0) shouldPlay = false
-      if (currentSub === 'galopa-inversa' && subIndex === 1) shouldPlay = false
-      if (currentSub === 'galopa' && subIndex === 3) shouldPlay = false
-      if (currentSub === 'sincopa' && subIndex === 2) shouldPlay = false
-
-      let clickLevel: ClickLevel = 'subdivision'
-
-      if (subIndex === 0) {
-        clickLevel = beatInMeasure === 0 ? 'downbeat' : 'beat'
-      } else if (currentSub === 6 && subIndex === 3) {
-        clickLevel = 'micro-accent'
-      } else if (currentSub === 8 && subIndex === 4) {
-        clickLevel = 'micro-accent'
-      }
-
-      if (currentSub === 'sincopa') {
-        if (subIndex === 1) {
-          clickLevel = beatInMeasure === 0 ? 'downbeat' : 'beat'
-        } else if (subIndex === 0) {
-          clickLevel = 'subdivision'
-        }
-      }
+      const shouldPlay = !isSubdivisionSilenced(currentSub, subIndex)
+      const clickLevel = getClickLevel(currentSub, beatInMeasure, subIndex)
 
       if (shouldPlay) {
         playClick(nextStepTimeRef.current, clickLevel)
@@ -438,7 +573,7 @@ export function Metronome() {
 
       // UI Flash Updates
       const delayMs = (nextStepTimeRef.current - ctx.currentTime) * 1000
-      const stepDurationMs = (60.0 / (bpmRef.current * ticksPerBeat)) * 1000
+      const stepDurationMs = stepDuration * 1000
       const flashDuration = Math.min(80, stepDurationMs * 0.4)
       const tickRate = bpmRef.current * ticksPerBeat
       const swingOnSubdivision = tickRate <= 240
@@ -446,23 +581,23 @@ export function Metronome() {
       const timeoutId = setTimeout(() => {
         setActiveBeat(beatInMeasure)
         setActiveSubdivision(subIndex)
-        setIsAccentFlash(
-          (beatInMeasure === 0 && subIndex === 0 && currentSub !== 'sincopa') ||
-          (currentSub === 'sincopa' && beatInMeasure === 0 && subIndex === 1)
-        )
-        setFlashActive(true)
 
-        if (swingOnSubdivision) {
+        if (shouldPlay) {
+          setIsAccentFlash(clickLevel === 'downbeat')
+          setFlashActive(true)
+
+          const flashTimeout = setTimeout(() => {
+            setFlashActive(false)
+            timeoutsRef.current.delete(flashTimeout)
+          }, flashDuration)
+          timeoutsRef.current.add(flashTimeout)
+        }
+
+        if (swingOnSubdivision && shouldPlay) {
           setPendulumSide((prev) => (prev === 'left' ? 'right' : 'left'))
         } else if (subIndex === 0) {
           setPendulumSide((prev) => (prev === 'left' ? 'right' : 'left'))
         }
-
-        const flashTimeout = setTimeout(() => {
-          setFlashActive(false)
-          timeoutsRef.current.delete(flashTimeout)
-        }, flashDuration)
-        timeoutsRef.current.add(flashTimeout)
         
         timeoutsRef.current.delete(timeoutId)
       }, Math.max(0, delayMs))
@@ -470,7 +605,6 @@ export function Metronome() {
       timeoutsRef.current.add(timeoutId)
 
       // Advance Primary Scheduler
-      const stepDuration = 60.0 / (bpmRef.current * ticksPerBeat)
       nextStepTimeRef.current += stepDuration
       currentStepRef.current++
     }
@@ -512,6 +646,7 @@ export function Metronome() {
     // Queue next tick
     timerIdRef.current = setTimeout(scheduler, lookahead)
   }
+  schedulerRef.current = scheduler
 
   const togglePlay = () => {
     if (isPlaying) {
@@ -521,6 +656,8 @@ export function Metronome() {
       }
       timeoutsRef.current.forEach((id) => clearTimeout(id))
       timeoutsRef.current.clear()
+      scheduledVoicesRef.current.forEach((v) => v.cancel())
+      scheduledVoicesRef.current.clear()
 
       if (audioContextRef.current) {
         audioContextRef.current.close()
@@ -580,7 +717,7 @@ export function Metronome() {
     setTotalMeasures(0)
   }
 
-  const ticksCount = (typeof subdivision === 'string' && subdivision !== 'off-beat') ? 4 : (subdivision === 'off-beat' ? 2 : subdivision)
+  const ticksCount = getTicksPerBeat(subdivision)
   const currentTickRate = bpm * ticksCount
   const swingDuration = (currentTickRate <= 240) ? 60 / currentTickRate : 60 / bpm
 
@@ -745,48 +882,28 @@ export function Metronome() {
                   <div className="flex gap-1 justify-center">
                     {Array.from({ length: ticksCount }).map((_, subIdx) => {
                       const isSubActive = isCurrent && activeSubdivision === subIdx && flashActive
-                      const isFirstSub = subIdx === 0
-                      
-                      let isSilenced = false
-                      if (subdivision === 'off-beat' && subIdx === 0) isSilenced = true
-                      if (subdivision === 'galopa-inversa' && subIdx === 1) isSilenced = true
-                      if (subdivision === 'galopa' && subIdx === 3) isSilenced = true
-                      if (subdivision === 'sincopa' && subIdx === 2) isSilenced = true
-
-                      // Determine visualization level for subdivisions
-                      let visualLevel: 'downbeat' | 'beat' | 'micro' | 'sub' = 'sub'
-                      if (subIdx === 0) {
-                        visualLevel = isFirstBeat ? 'downbeat' : 'beat'
-                      } else if (subdivision === 6 && subIdx === 3) {
-                        visualLevel = 'micro'
-                      } else if (subdivision === 8 && subIdx === 4) {
-                        visualLevel = 'micro'
-                      }
-
-                      if (subdivision === 'sincopa') {
-                        if (subIdx === 1) {
-                          visualLevel = isFirstBeat ? 'downbeat' : 'beat'
-                        } else if (subIdx === 0) {
-                          visualLevel = 'sub'
-                        }
-                      }
+                      const isSilenced = isSubdivisionSilenced(subdivision, subIdx)
+                      const clickLvl = getClickLevel(subdivision, beatIdx, subIdx)
 
                       return (
                         <div
                           key={subIdx}
                           className={cn(
                             "w-2 h-2 rounded-full transition-all duration-100",
+                            subdivision === 'tresillos-semicorchea' && subIdx === 3 && "ml-1",
                             isSubActive && !isSilenced
-                              ? visualLevel === 'downbeat'
+                              ? clickLvl === 'downbeat'
                                 ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)] scale-125"
-                                : visualLevel === 'beat'
+                                : clickLvl === 'beat'
                                   ? "bg-primary-500 shadow-[0_0_5px_rgba(139,92,246,0.6)] scale-125"
-                                  : visualLevel === 'micro'
-                                    ? "bg-primary-500/80 shadow-[0_0_3px_rgba(139,92,246,0.4)] scale-110"
-                                    : "bg-primary-400/60 scale-100" // subtle glow for sub
+                                  : clickLvl === 'micro-accent'
+                                    ? "bg-primary-500/90 shadow-[0_0_4px_rgba(139,92,246,0.5)] scale-110"
+                                    : "bg-primary-400/60 scale-100"
                               : isSilenced
                                 ? "bg-transparent border border-dashed border-gray-400 dark:border-gray-600"
-                                : "bg-gray-300 dark:bg-gray-750"
+                                : subdivision === 'tresillos-semicorchea' && subIdx === 3
+                                  ? "bg-primary-400/60 dark:bg-primary-500/50"
+                                  : "bg-gray-300 dark:bg-gray-750"
                           )}
                         />
                       )
@@ -868,22 +985,12 @@ export function Metronome() {
 
           {subdivisionTab === 'regulares' ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(
-                [
-                  { label: 'Negras', value: 1 },
-                  { label: 'Off-beat', value: 'off-beat' },
-                  { label: 'Corcheas', value: 2 },
-                  { label: 'Tresillos', value: 3 },
-                  { label: 'Semicorch.', value: 4 },
-                  { label: 'Seisillos', value: 6 },
-                  { label: 'Fusas', value: 8 },
-                ] as const
-              ).map((subOption) => (
+              {REGULAR_SUBDIVISIONS.map((subOption) => (
                 <button
-                  key={subOption.value}
-                  onClick={() => setSubdivision(subOption.value as SubdivType)}
+                  key={String(subOption.value)}
+                  onClick={() => setSubdivision(subOption.value)}
                   className={cn(
-                    "py-2 px-1 rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
+                    "py-2 px-1.5 min-h-[38px] flex items-center justify-center text-center leading-tight rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
                     subdivision === subOption.value
                       ? "bg-primary-600 border-primary-600 text-white shadow-sm shadow-primary-500/20"
                       : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
@@ -895,18 +1002,12 @@ export function Metronome() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(
-                [
-                  { label: 'Galopa Invertida', value: 'galopa-inversa' },
-                  { label: 'Galopa', value: 'galopa' },
-                  { label: 'Síncopa', value: 'sincopa' },
-                ] as const
-              ).map((subOption) => (
+              {PATTERN_SUBDIVISIONS.map((subOption) => (
                 <button
-                  key={subOption.value}
-                  onClick={() => setSubdivision(subOption.value as SubdivType)}
+                  key={String(subOption.value)}
+                  onClick={() => setSubdivision(subOption.value)}
                   className={cn(
-                    "py-2 px-1 rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
+                    "py-2 px-1.5 min-h-[38px] flex items-center justify-center text-center leading-tight rounded-xl text-xs font-semibold border transition-all duration-200 active:scale-95",
                     subdivision === subOption.value
                       ? "bg-primary-600 border-primary-600 text-white shadow-sm shadow-primary-500/20"
                       : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
