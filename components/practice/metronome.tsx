@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { Fragment, useState, useEffect, useRef } from 'react'
 import { Play, Square, Plus, Minus, Volume2, VolumeX, RefreshCw, Music, RotateCcw } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
@@ -37,9 +37,11 @@ const PATTERN_SUBDIVISIONS: ReadonlyArray<{ label: string; value: SubdivType }> 
 ]
 
 interface RhythmSpec {
-  offsets: readonly number[] // Fracciones exactas dentro del pulso (0.0 a < 1.0)
-  active: readonly boolean[] // Indica si dispara clic de audio en ese instante
-  labels: readonly string[]  // Sílabas/números de conteo visual ("1" en [0] toma el nº del pulso)
+  offsets: readonly number[]        // Fracciones exactas dentro del pulso (0.0 a < 1.0)
+  active: readonly boolean[]        // Indica si dispara clic de audio en ese instante
+  labels: readonly string[]         // Sílabas/números exactos de lectura rítmica
+  useBeatNumberOnFirstSlot: boolean // Reemplaza labels[0] con beatNum (1, 2, 3, 4...)
+  groupDividerIndex?: number        // Índice antes del cual dibujar separador visual (ej. 3 en 3+3, 4 en 4+4)
 }
 
 const RHYTHM_SPECS: Record<SubdivType, RhythmSpec> = {
@@ -48,51 +50,63 @@ const RHYTHM_SPECS: Record<SubdivType, RhythmSpec> = {
     offsets: [0],
     active: [true],
     labels: ['1'],
+    useBeatNumberOnFirstSlot: true,
   },
   'off-beat': {
     offsets: [0, 0.5],
     active: [false, true],
     labels: ['·', 'y'],
+    useBeatNumberOnFirstSlot: false,
   },
   2: {
     offsets: [0, 0.5],
     active: [true, true],
     labels: ['1', 'y'],
+    useBeatNumberOnFirstSlot: true,
   },
   3: {
     offsets: [0, 1 / 3, 2 / 3],
     active: [true, true, true],
-    labels: ['1', '2', '3'],
+    labels: ['1', 'y', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   4: {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, true, true, true],
     labels: ['1', 'e', 'y', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   5: {
     offsets: [0, 0.2, 0.4, 0.6, 0.8],
     active: [true, true, true, true, true],
     labels: ['1', '2', '3', '4', '5'],
+    useBeatNumberOnFirstSlot: false,
   },
   6: {
     offsets: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6],
     active: [true, true, true, true, true, true],
     labels: ['1', '2', '3', '4', '5', '6'],
+    useBeatNumberOnFirstSlot: false,
   },
   'tresillos-semicorchea': {
     offsets: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6],
     active: [true, true, true, true, true, true],
-    labels: ['1', '2', '3', '4', '5', '6'],
+    labels: ['1', 'y', 'a', '2', 'y', 'a'],
+    useBeatNumberOnFirstSlot: false,
+    groupDividerIndex: 3,
   },
   7: {
     offsets: [0, 1 / 7, 2 / 7, 3 / 7, 4 / 7, 5 / 7, 6 / 7],
     active: [true, true, true, true, true, true, true],
     labels: ['1', '2', '3', '4', '5', '6', '7'],
+    useBeatNumberOnFirstSlot: false,
   },
   8: {
     offsets: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
     active: [true, true, true, true, true, true, true, true],
-    labels: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    labels: ['1', 'e', 'y', 'a', '2', 'e', 'y', 'a'],
+    useBeatNumberOnFirstSlot: false,
+    groupDividerIndex: 4,
   },
 
   // --- PATRONES / IRREGULARES ---
@@ -101,42 +115,49 @@ const RHYTHM_SPECS: Record<SubdivType, RhythmSpec> = {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, false, true, true],
     labels: ['1', '·', 'y', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Galopa Invertida (2 Semicorcheas + Corchea): offsets activos [0, 0.25, 0.5]
   'galopa-inversa': {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, true, true, false],
     labels: ['1', 'e', 'y', '·'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Síncopa (Semicorchea + Corchea + Semicorchea): offsets activos [0, 0.25, 0.75]
   'sincopa': {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, true, false, true],
     labels: ['1', 'e', '·', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Shuffle / Swing (Tresillo con silencio en el medio): offsets activos [0, 2/3]
   'shuffle': {
     offsets: [0, 1 / 3, 2 / 3],
     active: [true, false, true],
     labels: ['1', '·', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Saltillo (Corchea con puntillo + Semicorchea): offsets activos [0, 0.75]
   'saltillo': {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, false, false, true],
     labels: ['1', '·', '·', 'a'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Saltillo Invertido (Semicorchea + Corchea con puntillo): offsets activos [0, 0.25]
   'saltillo-invertido': {
     offsets: [0, 0.25, 0.5, 0.75],
     active: [true, true, false, false],
     labels: ['1', 'e', '·', '·'],
+    useBeatNumberOnFirstSlot: true,
   },
   // Dosillos (2 notas equidistantes por pulso): offsets activos [0, 0.5]
   'dosillos': {
     offsets: [0, 0.5],
     active: [true, true],
     labels: ['1', 'y'],
+    useBeatNumberOnFirstSlot: true,
   },
 }
 
@@ -149,11 +170,11 @@ function isSubdivisionSilenced(sub: SubdivType, subIndex: number): boolean {
 }
 
 function getSlotLabel(sub: SubdivType, beatIdx: number, subIdx: number): string {
-  const base = RHYTHM_SPECS[sub].labels[subIdx] ?? ''
-  if (subIdx === 0 && base === '1') {
+  const spec = RHYTHM_SPECS[sub]
+  if (subIdx === 0 && spec.useBeatNumberOnFirstSlot) {
     return String(beatIdx + 1)
   }
-  return base
+  return spec.labels[subIdx] ?? ''
 }
 
 function getClickLevel(sub: SubdivType, beatInMeasure: number, subIndex: number): ClickLevel {
@@ -344,6 +365,8 @@ export function Metronome() {
   const schedulerRef = useRef<(() => void) | null>(null)
 
   // Refs to maintain real-time values in audio loop without re-triggering effects
+  const isPlayingRef = useRef(isPlaying)
+  isPlayingRef.current = isPlaying
   const bpmRef = useRef(bpm)
   bpmRef.current = bpm
   const numeratorRef = useRef(numerator)
@@ -670,11 +693,12 @@ export function Metronome() {
       if (subIndex === 0) {
         const delayMs = (slotTime - ctx.currentTime) * 1000
         const counterTimeout = setTimeout(() => {
+          timeoutsRef.current.delete(counterTimeout)
+          if (!isPlayingRef.current) return
           setTotalClicks((c) => c + 1)
           if (beatInMeasure === 0) {
             setTotalMeasures((m) => m + 1)
           }
-          timeoutsRef.current.delete(counterTimeout)
         }, Math.max(0, delayMs))
         timeoutsRef.current.add(counterTimeout)
 
@@ -699,6 +723,9 @@ export function Metronome() {
       const uiEntry = { time: slotTime, id: null as unknown as NodeJS.Timeout }
       const timeoutId = setTimeout(() => {
         scheduledUiEventsRef.current.delete(uiEntry)
+        timeoutsRef.current.delete(timeoutId)
+        if (!isPlayingRef.current) return
+
         setActiveBeat(beatInMeasure)
         setActiveSubdivision(subIndex)
 
@@ -707,8 +734,9 @@ export function Metronome() {
           setFlashActive(true)
 
           const flashTimeout = setTimeout(() => {
-            setFlashActive(false)
             timeoutsRef.current.delete(flashTimeout)
+            if (!isPlayingRef.current) return
+            setFlashActive(false)
           }, flashDuration)
           timeoutsRef.current.add(flashTimeout)
         }
@@ -718,8 +746,6 @@ export function Metronome() {
         } else if (subIndex === 0) {
           setPendulumSide((prev) => (prev === 'left' ? 'right' : 'left'))
         }
-        
-        timeoutsRef.current.delete(timeoutId)
       }, Math.max(0, delayMs))
 
       uiEntry.id = timeoutId
@@ -748,13 +774,15 @@ export function Metronome() {
         // UI Flash for B
         const delayMs = (nextStepTimeBRef.current - ctx.currentTime) * 1000
         const flashId = setTimeout(() => {
+          timeoutsRef.current.delete(flashId)
+          if (!isPlayingRef.current) return
           setFlashBActive(true)
           const fT = setTimeout(() => {
-            setFlashBActive(false)
             timeoutsRef.current.delete(fT)
+            if (!isPlayingRef.current) return
+            setFlashBActive(false)
           }, 60)
           timeoutsRef.current.add(fT)
-          timeoutsRef.current.delete(flashId)
         }, Math.max(0, delayMs))
         timeoutsRef.current.add(flashId)
 
@@ -771,6 +799,7 @@ export function Metronome() {
 
   const togglePlay = () => {
     if (isPlaying) {
+      isPlayingRef.current = false
       if (timerIdRef.current) {
         clearTimeout(timerIdRef.current)
         timerIdRef.current = null
@@ -802,6 +831,7 @@ export function Metronome() {
       nextStepTimeBRef.current = startTime
       currentStepBRef.current = 0
 
+      isPlayingRef.current = true
       setIsPlaying(true)
       scheduler()
     }
@@ -838,9 +868,15 @@ export function Metronome() {
   const handleSelectSubdivision = (nextSub: SubdivType) => {
     subdivisionRef.current = nextSub
     setSubdivision(nextSub)
+    if (!isPlayingRef.current) {
+      setActiveBeat(-1)
+      setActiveSubdivision(-1)
+      setFlashActive(false)
+    }
   }
 
-  const ticksCount = getTicksPerBeat(subdivision)
+  const activeSpec = RHYTHM_SPECS[subdivision]
+  const ticksCount = activeSpec.offsets.length
   const currentTickRate = bpm * ticksCount
   const swingDuration = (currentTickRate <= 240) ? 60 / currentTickRate : 60 / bpm
 
@@ -1022,41 +1058,51 @@ export function Metronome() {
                   )}
                 >
                   {Array.from({ length: ticksCount }).map((_, subIdx) => {
-                    const isSlotNow = isCurrent && activeSubdivision === subIdx
+                    const isSlotNow = isPlaying && activeBeat === beatIdx && activeSubdivision === subIdx
                     const isSilenced = isSubdivisionSilenced(subdivision, subIdx)
                     const clickLvl = getClickLevel(subdivision, beatIdx, subIdx)
                     const label = getSlotLabel(subdivision, beatIdx, subIdx)
-                    const isSecondTripletStart =
-                      subdivision === 'tresillos-semicorchea' && subIdx === 3
+                    const isGroupDivider = activeSpec.groupDividerIndex === subIdx
+                    const isFirstGroupAccent =
+                      (subdivision === 6 || subdivision === 'tresillos-semicorchea' || subdivision === 8) &&
+                      subIdx === 0
 
                     return (
-                      <span
-                        key={subIdx}
-                        className={cn(
-                          "inline-flex items-center justify-center rounded-md border font-mono font-bold leading-none transition-all duration-75",
-                          ticksCount <= 4
-                            ? "min-w-[20px] h-5 px-1 text-[11px]"
-                            : ticksCount <= 6
-                              ? "min-w-[18px] h-5 px-1 text-[10px]"
-                              : "min-w-[16px] h-[18px] px-0.5 text-[10px]",
-                          isSecondTripletStart && "ml-1",
-                          isSilenced
-                            ? "opacity-35 bg-gray-100 dark:bg-gray-800/60 border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400"
-                            : isSlotNow
-                              ? clickLvl === 'downbeat'
-                                ? "bg-emerald-500 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.75)] scale-110 z-10"
-                                : clickLvl === 'micro-accent'
-                                  ? "bg-cyan-500 border-cyan-400 text-white shadow-[0_0_10px_rgba(6,182,212,0.75)] scale-110 z-10"
-                                  : "bg-gradient-to-br from-primary-500 to-cyan-500 border-primary-400 text-white shadow-[0_0_10px_rgba(139,92,246,0.7)] scale-110 z-10"
-                              : isSecondTripletStart
-                                ? "bg-cyan-50 dark:bg-cyan-950/50 border-cyan-400/70 dark:border-cyan-600/70 text-cyan-700 dark:text-cyan-300 font-extrabold"
-                                : subIdx === 0
-                                  ? "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200"
-                                  : "bg-white/80 dark:bg-gray-800/70 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
+                      <Fragment key={subIdx}>
+                        {isGroupDivider && (
+                          <span
+                            aria-hidden="true"
+                            className="mx-0.5 text-[10px] font-semibold text-gray-300 dark:text-gray-600 select-none"
+                          >
+                            |
+                          </span>
                         )}
-                      >
-                        {label}
-                      </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center justify-center rounded-md border font-mono leading-none transition-all duration-75",
+                            ticksCount <= 4
+                              ? "min-w-[20px] h-5 px-1 text-[11px]"
+                              : ticksCount <= 6
+                                ? "min-w-[18px] h-5 px-1 text-[10px]"
+                                : "min-w-[16px] h-[18px] px-0.5 text-[10px]",
+                            isSilenced
+                              ? "text-slate-400/40 dark:text-slate-500/40 bg-gray-100/50 dark:bg-gray-800/40 border-dashed border-gray-300/60 dark:border-gray-700/60 font-bold"
+                              : isSlotNow
+                                ? clickLvl === 'downbeat'
+                                  ? "bg-emerald-500 border-emerald-400 text-white font-black shadow-[0_0_10px_rgba(16,185,129,0.75)] scale-110 z-10"
+                                  : clickLvl === 'micro-accent'
+                                    ? "bg-cyan-500 border-cyan-400 text-white font-black shadow-[0_0_10px_rgba(6,182,212,0.75)] scale-110 z-10"
+                                    : "bg-gradient-to-br from-primary-500 to-cyan-500 border-primary-400 text-white font-black shadow-[0_0_10px_rgba(139,92,246,0.75)] scale-110 z-10"
+                                : isFirstGroupAccent
+                                  ? "bg-primary-50 dark:bg-primary-950/50 border-primary-400/70 dark:border-primary-600/70 text-primary-700 dark:text-primary-300 font-extrabold"
+                                  : isGroupDivider
+                                    ? "bg-cyan-50 dark:bg-cyan-950/50 border-cyan-400/70 dark:border-cyan-600/70 text-cyan-700 dark:text-cyan-300 font-extrabold"
+                                    : "bg-white dark:bg-gray-800/90 border-gray-200 dark:border-gray-700 text-slate-700 dark:text-slate-200 font-bold"
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </Fragment>
                     )
                   })}
                 </div>
@@ -1084,7 +1130,16 @@ export function Metronome() {
             <label className="block text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">Compás (Num)</label>
             <select
               value={numerator}
-              onChange={(e) => setNumerator(parseInt(e.target.value))}
+              onChange={(e) => {
+                const nextNum = parseInt(e.target.value)
+                setNumerator(nextNum)
+                if (!isPlayingRef.current) {
+                  setActiveBeat(-1)
+                  setActiveSubdivision(-1)
+                } else if (activeBeat >= nextNum) {
+                  setActiveSubdivision(-1)
+                }
+              }}
               className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold cursor-pointer text-gray-700 dark:text-gray-300"
             >
               {NUMERATORS.map((num) => <option key={num} value={num}>{num} tiempos</option>)}
