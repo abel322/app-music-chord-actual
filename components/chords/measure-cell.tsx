@@ -159,7 +159,7 @@ export function MeasureCell({
         'group relative flex flex-col justify-between select-none overflow-visible transition-all duration-150',
         viewMode === 'wide'
           ? 'rounded-xl border min-h-[68px] py-1.5 px-2.5 scroll-mt-24'
-          : 'rounded-lg border min-h-[64px] px-1.5 py-1.5 scroll-mt-20',
+          : 'rounded-lg border py-1 px-1 scroll-mt-20',
         isActive && isPlaying
           ? 'border-amber-400 bg-amber-50/90 dark:bg-amber-950/50 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.35)] scale-[1.02] z-10'
           : isSelectedForBatch
@@ -361,7 +361,7 @@ export function MeasureCell({
       {/* 1. Cabecera del Compás: Número, Barra de Repetición, Bracket y Casillas */}
       <div className={cn(
         "flex items-center justify-between leading-none shrink-0",
-        viewMode === 'wide' ? "text-[11px] mb-1 gap-1" : "text-[10px] mb-0.5 gap-0.5"
+        viewMode === 'wide' ? "text-[11px] mb-1 gap-1" : "text-[9px] mb-0 gap-0.5"
       )}>
         <div className="flex items-center gap-1.5 font-mono shrink-0">
           {/* Checkbox de selección rápida multi-compás (Modo Edición) */}
@@ -381,8 +381,10 @@ export function MeasureCell({
 
           <span
             className={cn(
-              'text-[10px] leading-none text-slate-400/80 dark:text-slate-500/80 font-semibold',
-              isSelectedForBatch && 'text-purple-600 dark:text-purple-400 font-black'
+              viewMode === 'wide'
+                ? 'text-[10px] leading-none text-slate-400/80 dark:text-slate-500/80 font-semibold'
+                : 'text-[9px] leading-none opacity-60 text-slate-500 dark:text-slate-400 font-semibold',
+              isSelectedForBatch && 'text-purple-600 dark:text-purple-400 font-black opacity-100'
             )}
           >
             {measure.measureNumber}
@@ -390,7 +392,10 @@ export function MeasureCell({
 
           {(measure.repeatStart || sectionRepeatStart) && (
             <span
-              className="font-extrabold text-purple-600 dark:text-purple-400 text-xs tracking-tighter"
+              className={cn(
+                "font-extrabold text-purple-600 dark:text-purple-400 tracking-tighter",
+                viewMode === 'wide' ? "text-xs" : "text-[10px] leading-none"
+              )}
               title="Inicio de repetición |:"
             >
               |:
@@ -410,11 +415,21 @@ export function MeasureCell({
           {/* Micro-Badge en el Compás Activo */}
           {isActive && totalRepeats > 1 && (
             currentRepeat === totalRepeats ? (
-              <span className="text-[10px] bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded font-black animate-pulse shadow-xs whitespace-nowrap">
+              <span
+                className={cn(
+                  "bg-amber-400 text-slate-950 rounded font-black animate-pulse shadow-xs whitespace-nowrap",
+                  viewMode === 'wide' ? "text-[10px] px-1.5 py-0.5" : "text-[8.5px] px-1 py-0 leading-tight max-w-[64px] truncate"
+                )}
+              >
                 Última{nextSectionName ? ` → ${nextSectionName}` : ''}
               </span>
             ) : (
-              <span className="text-[10px] bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-200 px-1.5 py-0.5 rounded font-mono font-bold shadow-xs whitespace-nowrap">
+              <span
+                className={cn(
+                  "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-200 rounded font-mono font-bold shadow-xs whitespace-nowrap",
+                  viewMode === 'wide' ? "text-[10px] px-1.5 py-0.5" : "text-[8.5px] px-1 py-0 leading-tight"
+                )}
+              >
                 V.{currentRepeat}/{totalRepeats}
               </span>
             )
@@ -428,7 +443,10 @@ export function MeasureCell({
 
           {(measure.repeatEnd || !!sectionRepeatEnd) && (
             <span
-              className="font-extrabold text-purple-600 dark:text-purple-400 text-xs tracking-tighter"
+              className={cn(
+                "font-extrabold text-purple-600 dark:text-purple-400 tracking-tighter",
+                viewMode === 'wide' ? "text-xs" : "text-[10px] leading-none"
+              )}
               title="Fin de repetición :|"
             >
               :| {measure.repeatCount ? `x${measure.repeatCount}` : sectionRepeatEnd ? `×${sectionRepeatEnd}` : ''}
@@ -485,18 +503,18 @@ export function MeasureCell({
 
       {/* 2. Cuerpo Armónico y Rítmico */}
       {viewMode !== 'wide' ? (
-        /* VISTA ESCENARIO (COMPACTA 58px) */
-        <div className="flex-1 flex flex-col justify-center min-w-0 py-0.5">
+        /* VISTA ESCENARIO (ULTRA-COMPACTA) */
+        <div className="flex-1 flex flex-col justify-center min-w-0">
           {division === 'half' || (slots.length === 2 && slots[0]?.chord && slots[1]?.chord) ? (
             /* Compás Dividido (2 Acordes lado a lado con división y barras /) - Sin truncate agresivo y con font dinámico */
-            <div className="grid grid-cols-2 divide-x divide-slate-300 dark:divide-slate-700/80 items-center text-center py-0.5 w-full">
+            <div className="grid grid-cols-2 divide-x divide-slate-300 dark:divide-slate-700/80 items-center text-center w-full">
               <div className={cn(
                 "flex flex-col items-center justify-center px-0.5 min-w-0 transition-colors rounded",
                 isFirstHalfActive && "bg-amber-200/50 dark:bg-amber-900/40"
               )}>
                 <span
                   className={cn(
-                    "font-mono font-extrabold whitespace-nowrap leading-tight transition-colors",
+                    "font-mono font-extrabold whitespace-nowrap leading-none my-0.5 transition-colors",
                     isFirstHalfActive
                       ? "text-amber-900 dark:text-amber-200"
                       : "text-slate-900 dark:text-white",
@@ -506,7 +524,7 @@ export function MeasureCell({
                 >
                   {slots[0]?.chord || '/'}
                 </span>
-                <span className="text-[10px] font-mono tracking-wider text-slate-400 dark:text-slate-500 leading-none mt-0.5 flex items-center justify-center gap-1">
+                <span className="text-[9px] font-mono tracking-widest leading-none flex items-center justify-center gap-1">
                   {firstHalfBeats.map((beatNum) => {
                     const isBeatActive = isActive && isPlaying && currentBeatIndex === beatNum - 1
                     return (
@@ -515,8 +533,8 @@ export function MeasureCell({
                         className={cn(
                           "transition-transform",
                           isBeatActive
-                            ? "text-amber-600 dark:text-amber-400 font-black scale-125"
-                            : "text-slate-400 dark:text-slate-500"
+                            ? "opacity-100 text-amber-600 dark:text-amber-400 font-black scale-125"
+                            : "opacity-60 text-slate-500 dark:text-slate-400"
                         )}
                       >
                         /
@@ -531,7 +549,7 @@ export function MeasureCell({
               )}>
                 <span
                   className={cn(
-                    "font-mono font-extrabold whitespace-nowrap leading-tight transition-colors",
+                    "font-mono font-extrabold whitespace-nowrap leading-none my-0.5 transition-colors",
                     isSecondHalfActive
                       ? "text-amber-900 dark:text-amber-200"
                       : "text-slate-900 dark:text-white",
@@ -541,7 +559,7 @@ export function MeasureCell({
                 >
                   {slots[1]?.chord || '/'}
                 </span>
-                <span className="text-[10px] font-mono tracking-wider text-slate-400 dark:text-slate-500 leading-none mt-0.5 flex items-center justify-center gap-1">
+                <span className="text-[9px] font-mono tracking-widest leading-none flex items-center justify-center gap-1">
                   {secondHalfBeats.map((beatNum) => {
                     const isBeatActive = isActive && isPlaying && currentBeatIndex === beatNum - 1
                     return (
@@ -550,8 +568,8 @@ export function MeasureCell({
                         className={cn(
                           "transition-transform",
                           isBeatActive
-                            ? "text-amber-600 dark:text-amber-400 font-black scale-125"
-                            : "text-slate-400 dark:text-slate-500"
+                            ? "opacity-100 text-amber-600 dark:text-amber-400 font-black scale-125"
+                            : "opacity-60 text-slate-500 dark:text-slate-400"
                         )}
                       >
                         /
@@ -563,7 +581,7 @@ export function MeasureCell({
             </div>
           ) : slots.length >= 3 && slots.some((s) => s.chord) ? (
             /* Compás con 3 o más acordes */
-            <div className={cn("grid gap-0.5 w-full items-center text-center py-0.5", slots.length === 3 ? "grid-cols-3" : "grid-cols-4")}>
+            <div className={cn("grid gap-0.5 w-full items-center text-center", slots.length === 3 ? "grid-cols-3" : "grid-cols-4")}>
               {slots.slice(0, 4).map((s, idx) => {
                 const chordStr = s.chord || '/'
                 const isBeatActive = isActive && isPlaying && currentBeatIndex === idx
@@ -577,7 +595,7 @@ export function MeasureCell({
                   >
                     <span
                       className={cn(
-                        "font-mono font-extrabold whitespace-nowrap leading-tight transition-colors",
+                        "font-mono font-extrabold whitespace-nowrap leading-none my-0.5 transition-colors",
                         isBeatActive
                           ? "text-amber-900 dark:text-amber-200"
                           : "text-slate-900 dark:text-white",
@@ -593,10 +611,10 @@ export function MeasureCell({
                     </span>
                     <span
                       className={cn(
-                        "text-[9px] font-mono leading-none mt-0.5 transition-transform",
+                        "text-[9px] font-mono leading-none transition-transform",
                         isBeatActive
-                          ? "text-amber-600 dark:text-amber-400 font-black scale-125"
-                          : "text-slate-400 dark:text-slate-500"
+                          ? "opacity-100 text-amber-600 dark:text-amber-400 font-black scale-125"
+                          : "opacity-60 text-slate-500 dark:text-slate-400"
                       )}
                     >
                       /
@@ -612,21 +630,21 @@ export function MeasureCell({
                 <>
                   <span
                     className={cn(
-                      "font-mono font-extrabold tracking-tight leading-none transition-colors whitespace-nowrap",
+                      "font-mono font-extrabold tracking-tight leading-none my-0.5 transition-colors whitespace-nowrap",
                       isActive && isPlaying
                         ? "text-amber-900 dark:text-amber-200"
                         : "text-slate-900 dark:text-white",
                       primaryChord.length <= 4
-                        ? "text-lg sm:text-xl"
+                        ? "text-[15px] sm:text-lg"
                         : primaryChord.length <= 6
-                          ? "text-base sm:text-lg"
-                          : "text-sm sm:text-base tracking-tighter"
+                          ? "text-[13.5px] sm:text-base"
+                          : "text-xs sm:text-sm tracking-tighter"
                     )}
                     title={primaryChord}
                   >
                     {primaryChord}
                   </span>
-                  <div className="flex items-center justify-center gap-1.5 text-xs font-mono tracking-wider font-bold leading-none mt-1.5">
+                  <div className="flex items-center justify-center gap-1 text-[9.5px] font-mono tracking-widest font-bold leading-none">
                     {Array.from({ length: actualBeats }).map((_, bIdx) => {
                       const isBeatActive = isActive && isPlaying && currentBeatIndex === bIdx
                       return (
@@ -635,8 +653,8 @@ export function MeasureCell({
                           className={cn(
                             "transition-transform",
                             isBeatActive
-                              ? "text-amber-600 dark:text-amber-400 font-black scale-125"
-                              : "text-slate-400 dark:text-slate-500"
+                              ? "opacity-100 text-amber-600 dark:text-amber-400 font-black scale-125"
+                              : "opacity-60 text-slate-500 dark:text-slate-400"
                           )}
                         >
                           /
@@ -646,7 +664,7 @@ export function MeasureCell({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center justify-center gap-1.5 text-xs font-mono tracking-wider font-bold leading-none py-1">
+                <div className="flex items-center justify-center gap-1 text-[9.5px] font-mono tracking-widest font-bold leading-none">
                   {Array.from({ length: actualBeats }).map((_, bIdx) => {
                     const isBeatActive = isActive && isPlaying && currentBeatIndex === bIdx
                     return (
@@ -655,8 +673,8 @@ export function MeasureCell({
                         className={cn(
                           "transition-transform",
                           isBeatActive
-                            ? "text-amber-600 dark:text-amber-400 font-black scale-125"
-                            : "text-slate-400 dark:text-slate-500"
+                            ? "opacity-100 text-amber-600 dark:text-amber-400 font-black scale-125"
+                            : "opacity-60 text-slate-500 dark:text-slate-400"
                         )}
                       >
                         /

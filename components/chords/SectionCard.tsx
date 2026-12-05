@@ -23,6 +23,13 @@ import { ProgressionPicker } from '@/components/chords/ProgressionPicker'
 import { CadencePicker } from '@/components/chords/CadencePicker'
 import { MeasureGrid } from '@/components/chords/MeasureGrid'
 
+const formatInlineLyrics = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' • ')
+
 export interface SectionCardProps {
   section: SectionMeasures
   index: number
@@ -459,19 +466,19 @@ export function SectionCard({
       {/* 2. Cabecera de Sección Adhesiva (Ultra-compacta en Lectura/Escenario; completa en Edición) */}
       <div className={cn(
         "sticky top-[132px] md:top-[76px] z-10 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-b rounded-t-2xl flex items-center justify-between text-white shadow-sm transition-all",
-        !isEditing ? "py-1 px-2.5 min-h-[32px] gap-2" : "py-1.5 px-3 flex-wrap gap-2.5",
+        !isEditing ? "py-0.5 px-2 min-h-[24px] gap-1.5" : "py-1.5 px-3 flex-wrap gap-2.5",
         isThisSectionActive ? "border-cyan-500/40" : "border-slate-800/80"
       )}>
         {!isEditing ? (
-          /* MODO LECTURA / ESCENARIO: Cabecera ultra-compacta de 1 sola fila (~32px) */
+          /* MODO LECTURA / ESCENARIO: Cabecera ultra-compacta de 1 sola fila */
           <>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <h2 className="text-sm sm:text-base font-extrabold tracking-wide text-white truncate uppercase leading-none">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <h2 className="text-[11px] sm:text-xs font-extrabold tracking-wide text-white truncate uppercase leading-none">
                 {section.label}
               </h2>
 
               {isThisSectionActive && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-cyan-400 text-slate-950 shadow-sm shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[8.5px] leading-tight font-black uppercase tracking-wider bg-cyan-400 text-slate-950 shadow-sm shrink-0">
                   ● EN CURSO
                 </span>
               )}
@@ -486,7 +493,7 @@ export function SectionCard({
                     onAdvancePass?.(section.id)
                   }}
                   className={cn(
-                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-black text-[11px] shadow-xs cursor-pointer select-none active:scale-95 transition-all',
+                    'inline-flex items-center gap-1 px-1.5 py-0 rounded font-mono font-black text-[10px] leading-tight shadow-xs cursor-pointer select-none active:scale-95 transition-all',
                     isPlaying && effectiveCurrentPassIndex === calculatedTotalPasses - 1
                       ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-300 animate-pulse'
                       : 'bg-purple-600/90 hover:bg-purple-500 text-white'
@@ -506,7 +513,7 @@ export function SectionCard({
                 </button>
               ) : (
                 <span
-                  className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold select-none bg-slate-800 text-slate-300 border border-slate-700/60"
+                  className="px-1.5 py-0 rounded text-[9.5px] leading-tight font-mono font-bold select-none bg-slate-800 text-slate-300 border border-slate-700/60"
                   title="1 vuelta"
                 >
                   1x
@@ -737,7 +744,7 @@ export function SectionCard({
       )}
 
       {/* Cuerpo de la Sección */}
-      <div className={cn(isEditing ? "p-3 sm:p-5 space-y-3" : "p-2.5 space-y-2")}>
+      <div className={cn(isEditing ? "p-3 sm:p-5 space-y-3" : "p-1.5 sm:p-2.5 space-y-1")}>
         {/* Barra de Herramientas de Edición de Sección (Visible solo en Modo Edición / Admin) */}
         {isEditing && (
           <div className="w-full bg-slate-900/40 dark:bg-slate-950/40 rounded-xl p-2.5 my-2 border border-slate-800/80 space-y-2">
@@ -1129,14 +1136,25 @@ export function SectionCard({
           <>
             {/* Letra de sección sin segmentar (limpia y legible justo encima de los compases) */}
             {!hasActiveSegments && activePassLyrics.trim() ? (
-              <div
-                className={cn(
-                  'text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5 whitespace-pre-line break-words',
-                  isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
-                )}
-              >
-                {activePassLyrics.trim()}
-              </div>
+              isEditing ? (
+                <div
+                  className={cn(
+                    'text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5 whitespace-pre-line break-words',
+                    isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
+                  )}
+                >
+                  {activePassLyrics.trim()}
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    'w-full block text-left whitespace-normal break-words text-[12.5px] sm:text-sm font-medium leading-snug mb-1',
+                    isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
+                  )}
+                >
+                  {formatInlineLyrics(activePassLyrics)}
+                </div>
+              )
             ) : null}
 
             {/* Letra de Guía Rítmica / Frase Lírica de la Sección */}
@@ -1154,11 +1172,11 @@ export function SectionCard({
               section.guideLyrics?.trim() ? (
                 <p
                   className={cn(
-                    'text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5',
+                    'w-full block text-left whitespace-normal break-words text-[12.5px] sm:text-sm font-medium leading-snug mb-1',
                     isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
                   )}
                 >
-                  {section.guideLyrics.trim()}
+                  {formatInlineLyrics(section.guideLyrics)}
                 </p>
               ) : null
             )}

@@ -37,6 +37,13 @@ import { MeasureEditModal } from './MeasureEditModal'
 import { Plus, Copy, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
+const formatInlineLyrics = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' • ')
+
 interface SortableMeasureCellProps extends MeasureCellProps {
   id: string
 }
@@ -511,7 +518,7 @@ export function MeasureGrid({
         onDragCancel={handleDragCancel}
       >
         <SortableContext items={measures.map((m) => m.id)} strategy={rectSortingStrategy}>
-          <div className={cn("w-full max-w-full", isEditing ? "space-y-5" : "space-y-2.5")}>
+          <div className={cn("w-full max-w-full", isEditing ? "space-y-5" : "space-y-1.5")}>
             {rows.map((rowMeasures, rowIdx) => {
               const startIdx = rowIdx * rowChunk
               const hasBracket = rowMeasures.some((m) => cadenceBrackets[m.id])
@@ -528,7 +535,7 @@ export function MeasureGrid({
                 : null
 
               return (
-                <div key={rowIdx} className="space-y-1 relative group/row">
+                <div key={rowIdx} className={cn('relative group/row', isEditing ? 'space-y-1' : 'space-y-0.5')}>
                   {/* Franja de letra asignada a esta línea de compases */}
                   {matchingSegment && matchingSegment.text.trim() && (
                     isEditing ? (
@@ -543,11 +550,11 @@ export function MeasureGrid({
                     ) : (
                       <div
                         className={cn(
-                          'w-full whitespace-pre-line break-words text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5 px-0.5',
+                          'w-full block text-left whitespace-normal break-words text-[12.5px] sm:text-sm font-medium leading-snug mb-1',
                           isSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
                         )}
                       >
-                        {matchingSegment.text.trim()}
+                        {formatInlineLyrics(matchingSegment.text)}
                       </div>
                     )
                   )}
@@ -578,15 +585,16 @@ export function MeasureGrid({
 
                   {/* Grid de compases de esta línea */}
                   <div className={cn(
-                    'grid w-full max-w-full pb-0.5',
-                    isWide ? 'grid-cols-2 gap-2' : 'grid-cols-4 gap-1.5',
+                    'grid w-full max-w-full',
+                    isEditing ? 'pb-0.5' : 'pb-0',
+                    isWide ? 'grid-cols-2 gap-2' : isEditing ? 'grid-cols-4 gap-1.5' : 'grid-cols-4 gap-1',
                     hasBracket
                       ? 'pt-7 sm:pt-8 gap-y-8 sm:gap-y-9'
                       : isWide
                         ? 'pt-0.5 gap-y-2'
                         : isEditing
                           ? 'pt-1 gap-y-1.5 sm:gap-y-2'
-                          : 'pt-0 gap-y-1.5'
+                          : 'pt-0 gap-y-1'
                   )}>
                     {rowMeasures.map((measure, mIdx) => {
                       const globalIndex = startIdx + mIdx

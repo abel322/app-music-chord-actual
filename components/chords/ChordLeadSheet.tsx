@@ -1721,7 +1721,7 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
       )}
 
       {/* Lista de Secciones con sus Compases */}
-      <div className={cn('pb-36', effectiveIsEditing ? 'space-y-4 pt-4' : 'space-y-2.5 pt-2.5')}>
+      <div className={cn('pb-36', effectiveIsEditing ? 'space-y-4 pt-4' : 'space-y-1.5 pt-1.5')}>
         {sections.map((section, sIdx) => {
           const isSectionActive = section.id === activeSectionId
           const isCurrentlyPlayingSection = Boolean(isPlaying && isSectionActive)
