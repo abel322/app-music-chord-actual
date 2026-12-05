@@ -58,12 +58,12 @@ export interface MeasureCellProps {
 
 const getDividedChordFontClass = (chordName: string): string => {
   if (chordName.length >= 6) {
-    return 'text-[9.5px] sm:text-xs tracking-tighter'
+    return 'text-[10.5px] sm:text-xs tracking-tighter'
   }
   if (chordName.length >= 4) {
-    return 'text-[10.5px] sm:text-xs tracking-tight'
+    return 'text-xs sm:text-sm tracking-tight'
   }
-  return 'text-xs sm:text-sm'
+  return 'text-sm sm:text-base tracking-tight'
 }
 
 export function MeasureCell({
@@ -141,8 +141,8 @@ export function MeasureCell({
   const shortLabel = effectiveBracket?.shortLabel || parsedShort
 
   const handleClick = (e: React.MouseEvent) => {
+    e.stopPropagation()
     if (e.shiftKey && onToggleSelect) {
-      e.stopPropagation()
       onToggleSelect(measure.id, e)
       return
     }
@@ -158,10 +158,10 @@ export function MeasureCell({
       className={cn(
         'group relative flex flex-col justify-between select-none overflow-visible transition-all duration-150',
         viewMode === 'wide'
-          ? 'rounded-xl border min-h-[64px] py-1.5 px-2.5 scroll-mt-24'
-          : 'rounded-lg border min-h-[58px] p-1.5 scroll-mt-20',
+          ? 'rounded-xl border min-h-[68px] py-1.5 px-2.5 scroll-mt-24'
+          : 'rounded-lg border min-h-[64px] px-1.5 py-1.5 scroll-mt-20',
         isActive && isPlaying
-          ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.35)] scale-[1.02] z-10'
+          ? 'border-amber-400 bg-amber-50/90 dark:bg-amber-950/50 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.35)] scale-[1.02] z-10'
           : isSelectedForBatch
             ? 'border-purple-500 bg-purple-50/70 dark:bg-purple-950/50 ring-2 ring-purple-500/60 shadow-md'
             : isSelected && isEditing
@@ -169,7 +169,8 @@ export function MeasureCell({
               : 'border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900/90 hover:border-slate-400 dark:hover:border-slate-600 shadow-xs',
         (measure.repeatStart || sectionRepeatStart) && (viewMode === 'wide' ? 'border-l-[5px] border-l-purple-600 dark:border-l-purple-500' : 'border-l-[4px] border-l-purple-600 dark:border-l-purple-500'),
         (measure.repeatEnd || !!sectionRepeatEnd) && (viewMode === 'wide' ? 'border-r-[5px] border-r-purple-600 dark:border-r-purple-500' : 'border-r-[4px] border-r-purple-600 dark:border-r-purple-500'),
-        isEditing && 'cursor-pointer hover:shadow-md',
+        onClick && 'cursor-pointer active:scale-[0.98]',
+        isEditing && 'hover:shadow-md',
         isDragging && 'opacity-40 border-dashed border-purple-400 dark:border-purple-500'
       )}
     >
@@ -380,7 +381,7 @@ export function MeasureCell({
 
           <span
             className={cn(
-              'text-slate-400 dark:text-slate-500 font-bold',
+              'text-[10px] leading-none text-slate-400/80 dark:text-slate-500/80 font-semibold',
               isSelectedForBatch && 'text-purple-600 dark:text-purple-400 font-black'
             )}
           >
@@ -581,10 +582,10 @@ export function MeasureCell({
                           ? "text-amber-900 dark:text-amber-200"
                           : "text-slate-900 dark:text-white",
                         chordStr.length >= 6
-                          ? "text-[8.5px] sm:text-[9.5px] tracking-tighter"
+                          ? "text-[9px] sm:text-[10.5px] tracking-tighter"
                           : chordStr.length >= 4
-                          ? "text-[9.5px] sm:text-[10.5px] tracking-tight"
-                          : "text-[10px] sm:text-xs"
+                          ? "text-[10.5px] sm:text-xs tracking-tight"
+                          : "text-xs sm:text-sm"
                       )}
                       title={chordStr}
                     >
@@ -605,25 +606,27 @@ export function MeasureCell({
               })}
             </div>
           ) : (
-            /* 1 Acorde o Compás Vacío: Centrado con barras de pulso completas */
+            /* 1 Acorde o Compás Vacío: Acorde dominante centrado con marcas de pulso definidas debajo */
             <div className="flex flex-col items-center justify-center min-w-0">
               {primaryChord ? (
                 <>
                   <span
                     className={cn(
-                      "font-mono font-extrabold leading-tight transition-colors",
+                      "font-mono font-extrabold tracking-tight leading-none transition-colors whitespace-nowrap",
                       isActive && isPlaying
                         ? "text-amber-900 dark:text-amber-200"
                         : "text-slate-900 dark:text-white",
-                      primaryChord.length >= 8
-                        ? "text-[11px] sm:text-xs tracking-tight"
-                        : "text-xs sm:text-sm"
+                      primaryChord.length <= 4
+                        ? "text-lg sm:text-xl"
+                        : primaryChord.length <= 6
+                          ? "text-base sm:text-lg"
+                          : "text-sm sm:text-base tracking-tighter"
                     )}
                     title={primaryChord}
                   >
                     {primaryChord}
                   </span>
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono tracking-wider font-bold leading-none mt-1">
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-mono tracking-wider font-bold leading-none mt-1.5">
                     {Array.from({ length: actualBeats }).map((_, bIdx) => {
                       const isBeatActive = isActive && isPlaying && currentBeatIndex === bIdx
                       return (
@@ -643,7 +646,7 @@ export function MeasureCell({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono tracking-wider font-bold leading-none py-1">
+                <div className="flex items-center justify-center gap-1.5 text-xs font-mono tracking-wider font-bold leading-none py-1">
                   {Array.from({ length: actualBeats }).map((_, bIdx) => {
                     const isBeatActive = isActive && isPlaying && currentBeatIndex === bIdx
                     return (

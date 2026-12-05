@@ -460,21 +460,117 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
   const timeSignatureRef = useRef(timeSignature)
   timeSignatureRef.current = timeSignature
 
-  // Salto rápido a sección (desde tarjeta, píldora o pedal)
-  const handleSelectSectionJump = useCallback(
-    (sectionId: string) => {
-      setActiveSectionId(sectionId)
-      setActiveMeasureIndex(0)
-      setCurrentBeatIndex(0)
+  // Refs mutables del scheduler para saltos instantáneos sin desvío ni retorno al paso previo
+  const playbackTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const currentMeasureIdxRef = useRef<number>(0)
+  const currentBeatIdxRef = useRef<number>(0)
+  const currentPassRef = useRef<number>(0)
+  const expectedBeatTimeRef = useRef<number>(0)
+  const nextNoteTimeRef = useRef<number>(0)
+  const stepRunnerRef = useRef<(() => void) | null>(null)
+
+  // Estado de vuelta activa para cada sección (Vuelta 1, Vuelta 2... hasta totalPasses)
+  const [sectionPassMap, setSectionPassMap] = useState<Record<string, number>>({})
+  const sectionPassMapRef = useRef(sectionPassMap)
+  sectionPassMapRef.current = sectionPassMap
+
+  // Helper para obtener parámetros dinámicos de sección desde refs en vivo
+  const getSectionPlaybackParams = useCallback((secId: string) => {
+    const sec = sectionsRef.current.find((s) => s.id === secId) || sectionsRef.current[0]
+    const secTempo = sec?.tempoOverride || tempoRef.current || 120
+    const secTimeSig = sec?.timeSignature || timeSignatureRef.current || '4/4'
+    const beatsPerMeasure = getBeatsPerMeasure(secTimeSig)
+    const beatIntervalMs = (60 / secTempo) * 1000
+    const measureCount = sec?.measures?.length ? sec.measures.length : 4
+    const passesCount = Math.max(1, sec?.lyricPasses?.length || 1)
+    const cyclesCount = Math.max(1, sec?.repeatCycles || sec?.repeatCount || 1)
+    const totalPasses = passesCount * cyclesCount
+    return {
+      sec,
+      secTempo,
+      secTimeSig,
+      beatsPerMeasure,
+      beatIntervalMs,
+      measureCount,
+      passesCount,
+      totalPasses,
+    }
+  }, [])
+
+  // Reproducción sonora precisa de metrónomo Web Audio
+  const playBeatTick = useCallback((beatIndex: number) => {
+    if (!isMetronomeOnRef.current) return
+    const ctx = getAudioContext()
+    if (ctx) {
+      nextNoteTimeRef.current = ctx.currentTime
+      playTickSound(ctx, ctx.currentTime, beatIndex === 0)
+    }
+  }, [])
+
+  // Salto instantáneo y real al compás tocado (Seek / Jump to Measure) sincronizado con el reloj de audio
+  const handleJumpToMeasure = useCallback(
+    (sectionId: string, measureIndex: number, passIndex?: number) => {
+      const targetSec = sectionsRef.current.find((s) => s.id === sectionId)
+      if (!targetSec) return
+
+      const targetMeasureIdx = Math.max(
+        0,
+        Math.min(measureIndex, Math.max(0, targetSec.measures.length - 1))
+      )
+      const targetPass =
+        passIndex !== undefined ? passIndex : sectionPassMapRef.current[targetSec.id] || 0
+
+      // Actualizar todas las referencias internas de inmediato para que el scheduler avance desde aquí
+      activeSectionIdRef.current = targetSec.id
+      currentMeasureIdxRef.current = targetMeasureIdx
+      activeMeasureIndexRef.current = targetMeasureIdx
+      currentBeatIdxRef.current = 0
+      currentBeatIndexRef.current = 0
+      currentPassRef.current = targetPass
+      sectionPassMapRef.current = {
+        ...sectionPassMapRef.current,
+        [targetSec.id]: targetPass,
+      }
+
+      setActiveSectionId(targetSec.id)
+      setSectionPassMap((prev) =>
+        prev[targetSec.id] === targetPass ? prev : { ...prev, [targetSec.id]: targetPass }
+      )
       setCollapsedSections((prev) => {
-        if (prev[sectionId]) {
-          return { ...prev, [sectionId]: false }
+        if (prev[targetSec.id]) {
+          return { ...prev, [targetSec.id]: false }
         }
         return prev
       })
+
+      if (isPlayingRef.current) {
+        if (playbackTimerRef.current) {
+          clearTimeout(playbackTimerRef.current)
+          playbackTimerRef.current = null
+        }
+
+        // Feedback visual y sonoro inmediato desde el primer milisegundo (beat 1 = índice 0)
+        setActiveMeasureIndex(targetMeasureIdx)
+        setCurrentBeatIndex(0)
+        playBeatTick(0)
+
+        const { beatIntervalMs } = getSectionPlaybackParams(targetSec.id)
+        expectedBeatTimeRef.current = performance.now() + beatIntervalMs
+        if (stepRunnerRef.current) {
+          playbackTimerRef.current = setTimeout(stepRunnerRef.current, beatIntervalMs)
+        }
+      }
+    },
+    [getSectionPlaybackParams, playBeatTick]
+  )
+
+  // Salto rápido a sección (desde tarjeta, píldora o pedal)
+  const handleSelectSectionJump = useCallback(
+    (sectionId: string) => {
+      handleJumpToMeasure(sectionId, 0)
       scrollToSection(sectionId)
     },
-    [scrollToSection]
+    [handleJumpToMeasure, scrollToSection]
   )
 
   // Navegación secuencial de secciones (Pulgar y Pedal Bluetooth)
@@ -524,12 +620,18 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
         setCollapsedSections({}) // Mantener todas las secciones desplegadas durante la secuencia
         setIsMetronomeOn(true) // Encender automáticamente el metrónomo al iniciar
 
-        const secId = activeSectionId || sections[0]?.id
+        const secId = activeSectionIdRef.current || sectionsRef.current[0]?.id
         if (secId) {
+          activeSectionIdRef.current = secId
           setActiveSectionId(secId)
           scrollToSection(secId)
         }
-        setActiveMeasureIndex(0)
+        const initialMeasureIdx = activeMeasureIndexRef.current ?? 0
+        currentMeasureIdxRef.current = initialMeasureIdx
+        activeMeasureIndexRef.current = initialMeasureIdx
+        currentBeatIdxRef.current = 0
+        currentBeatIndexRef.current = 0
+        setActiveMeasureIndex(initialMeasureIdx)
         setCurrentBeatIndex(0)
       } else {
         setActiveMeasureIndex(null)
@@ -537,25 +639,32 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
       }
       return nextPlaying
     })
-  }, [activeSectionId, sections, scrollToSection])
+  }, [scrollToSection])
 
   // Reiniciar a la primera sección
   const handleRestart = useCallback(() => {
+    if (playbackTimerRef.current) {
+      clearTimeout(playbackTimerRef.current)
+      playbackTimerRef.current = null
+    }
+    isPlayingRef.current = false
+    currentMeasureIdxRef.current = 0
+    activeMeasureIndexRef.current = null
+    currentBeatIdxRef.current = 0
+    currentBeatIndexRef.current = null
+    currentPassRef.current = 0
+    sectionPassMapRef.current = {}
     setIsPlaying(false)
     setActiveMeasureIndex(null)
     setCurrentBeatIndex(null)
     setSectionPassMap({})
     if (sections.length > 0) {
       const firstId = sections[0].id
+      activeSectionIdRef.current = firstId
       setActiveSectionId(firstId)
       scrollToSection(firstId)
     }
   }, [sections, scrollToSection])
-
-  // Estado de vuelta activa para cada sección (Vuelta 1, Vuelta 2... hasta totalPasses)
-  const [sectionPassMap, setSectionPassMap] = useState<Record<string, number>>({})
-  const sectionPassMapRef = useRef(sectionPassMap)
-  sectionPassMapRef.current = sectionPassMap
 
   // Cálculo de total de vueltas de una sección (passes de letra × ciclos de repetición)
   const getSectionTotalPasses = useCallback((sec: SectionMeasures) => {
@@ -585,6 +694,10 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
         const totalPasses = getSectionTotalPasses(sec)
         const current = prev[sectionId] || 0
         const next = (current + 1) % totalPasses
+        sectionPassMapRef.current = { ...sectionPassMapRef.current, [sectionId]: next }
+        if (sectionId === activeSectionIdRef.current) {
+          currentPassRef.current = next
+        }
         return { ...prev, [sectionId]: next }
       })
     },
@@ -602,6 +715,10 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
         const current = prev[sectionId] || 0
         const currentCycle = Math.floor(current / passesCount)
         const targetPass = (currentCycle * passesCount + passIdx) % totalPasses
+        sectionPassMapRef.current = { ...sectionPassMapRef.current, [sectionId]: targetPass }
+        if (sectionId === activeSectionIdRef.current) {
+          currentPassRef.current = targetPass
+        }
         return { ...prev, [sectionId]: targetPass }
       })
     },
@@ -631,93 +748,73 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
     []
   )
 
-  // Reloj unificado de pulsos, compases, vueltas y metrónomo sonoro Web Audio
+  // Reloj unificado de pulsos, compases, vueltas y metrónomo sonoro Web Audio (100% basado en refs)
   useEffect(() => {
     if (!isPlaying) {
+      if (playbackTimerRef.current) {
+        clearTimeout(playbackTimerRef.current)
+        playbackTimerRef.current = null
+      }
+      stepRunnerRef.current = null
       setActiveMeasureIndex(null)
       setCurrentBeatIndex(null)
       return
     }
 
     let isCancelled = false
-    let timerId: NodeJS.Timeout | null = null
 
-    // Helper para obtener parámetros dinámicos de sección
-    const getSectionParams = (secId: string) => {
-      const sec = sectionsRef.current.find((s) => s.id === secId) || sectionsRef.current[0]
-      const secTempo = sec?.tempoOverride || tempoRef.current || 120
-      const secTimeSig = sec?.timeSignature || timeSignatureRef.current || '4/4'
-      const beatsPerMeasure = getBeatsPerMeasure(secTimeSig)
-      const beatIntervalMs = (60 / secTempo) * 1000
-      const measureCount = sec?.measures?.length ? sec.measures.length : 4
-      const passesCount = Math.max(1, sec?.lyricPasses?.length || 1)
-      const cyclesCount = Math.max(1, sec?.repeatCycles || sec?.repeatCount || 1)
-      const totalPasses = passesCount * cyclesCount
-      return {
-        sec,
-        secTempo,
-        secTimeSig,
-        beatsPerMeasure,
-        beatIntervalMs,
-        measureCount,
-        totalPasses,
-      }
-    }
-
-    // Asegurar que la sección actual esté desplegada
-    const currentSecId = activeSectionIdRef.current || sectionsRef.current[0]?.id
-    if (currentSecId) {
+    // Asegurar que la sección actual es válida y está desplegada
+    const initialSecId = activeSectionIdRef.current || sectionsRef.current[0]?.id || ''
+    if (initialSecId) {
+      activeSectionIdRef.current = initialSecId
       setCollapsedSections((prev) => {
-        if (prev[currentSecId]) {
-          return { ...prev, [currentSecId]: false }
+        if (prev[initialSecId]) {
+          return { ...prev, [initialSecId]: false }
         }
         return prev
       })
     }
 
-    let currentMIdx = activeMeasureIndexRef.current ?? 0
-    let currentBIdx = currentBeatIndexRef.current ?? 0
+    currentMeasureIdxRef.current = activeMeasureIndexRef.current ?? 0
+    currentBeatIdxRef.current = currentBeatIndexRef.current ?? 0
+    currentPassRef.current = sectionPassMapRef.current[activeSectionIdRef.current] || 0
 
-    let { beatsPerMeasure, beatIntervalMs, measureCount, totalPasses } = getSectionParams(
-      activeSectionIdRef.current
-    )
-
-    // Reproducción sonora precisa de metrónomo Web Audio
-    const playTick = (beatIndex: number) => {
-      if (!isMetronomeOnRef.current) return
-      const ctx = getAudioContext()
-      if (ctx) {
-        // Beat 1 (beatIndex === 0): Tono agudo 1200 Hz, 35 ms, ganancia 0.45
-        // Beats 2, 3, 4... (beatIndex > 0): Tono medio 850 Hz, 30 ms, ganancia 0.25
-        playTickSound(ctx, ctx.currentTime, beatIndex === 0)
-      }
-    }
+    const initialParams = getSectionPlaybackParams(activeSectionIdRef.current)
 
     // Disparo inmediato del primer pulso al iniciar
-    playTick(currentBIdx)
-    setActiveMeasureIndex(currentMIdx)
-    setCurrentBeatIndex(currentBIdx)
+    playBeatTick(currentBeatIdxRef.current)
+    activeMeasureIndexRef.current = currentMeasureIdxRef.current
+    currentBeatIndexRef.current = currentBeatIdxRef.current
+    setActiveMeasureIndex(currentMeasureIdxRef.current)
+    setCurrentBeatIndex(currentBeatIdxRef.current)
 
-    let expectedTime = performance.now() + beatIntervalMs
+    expectedBeatTimeRef.current = performance.now() + initialParams.beatIntervalMs
 
     const step = () => {
-      if (isCancelled) return
+      if (isCancelled || !isPlayingRef.current) return
 
-      // Avanzar al siguiente pulso
-      currentBIdx += 1
+      const params = getSectionPlaybackParams(activeSectionIdRef.current)
 
-      if (currentBIdx >= beatsPerMeasure) {
-        currentBIdx = 0
-        currentMIdx += 1
+      // Avanzar al siguiente pulso leyendo y mutando únicamente refs
+      currentBeatIdxRef.current += 1
 
-        if (currentMIdx >= measureCount) {
-          currentMIdx = 0
+      if (currentBeatIdxRef.current >= params.beatsPerMeasure) {
+        currentBeatIdxRef.current = 0
+        currentMeasureIdxRef.current += 1
+
+        if (currentMeasureIdxRef.current >= params.measureCount) {
+          currentMeasureIdxRef.current = 0
           const curSecId = activeSectionIdRef.current
           const curPass = sectionPassMapRef.current[curSecId] || 0
 
-          if (curPass < totalPasses - 1) {
+          if (curPass < params.totalPasses - 1) {
             // Siguiente vuelta dentro de la misma sección (ej. Vuelta 1 -> Vuelta 2)
             const nextPass = curPass + 1
+            currentPassRef.current = nextPass
+            sectionPassMapRef.current = {
+              ...sectionPassMapRef.current,
+              [curSecId]: nextPass,
+            }
             setSectionPassMap((prev) => ({
               ...prev,
               [curSecId]: nextPass,
@@ -727,21 +824,25 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
             const curSecIdx = sectionsRef.current.findIndex((s) => s.id === curSecId)
             if (curSecIdx !== -1 && curSecIdx < sectionsRef.current.length - 1) {
               const nextSec = sectionsRef.current[curSecIdx + 1]
+              activeSectionIdRef.current = nextSec.id
+              currentPassRef.current = 0
+              sectionPassMapRef.current = {
+                ...sectionPassMapRef.current,
+                [nextSec.id]: 0,
+              }
               setSectionPassMap((prev) => ({
                 ...prev,
                 [nextSec.id]: 0,
               }))
               setActiveSectionId(nextSec.id)
               scrollToSection(nextSec.id)
-
-              // Actualizar parámetros para la nueva sección
-              const newParams = getSectionParams(nextSec.id)
-              beatsPerMeasure = newParams.beatsPerMeasure
-              beatIntervalMs = newParams.beatIntervalMs
-              measureCount = newParams.measureCount
-              totalPasses = newParams.totalPasses
             } else {
               // Fin de la canción
+              isPlayingRef.current = false
+              if (playbackTimerRef.current) {
+                clearTimeout(playbackTimerRef.current)
+                playbackTimerRef.current = null
+              }
               setIsPlaying(false)
               setActiveMeasureIndex(null)
               setCurrentBeatIndex(null)
@@ -751,27 +852,36 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
         }
       }
 
-      // Reproducir sonido del pulso
-      playTick(currentBIdx)
+      const activeParams = getSectionPlaybackParams(activeSectionIdRef.current)
 
-      // Actualizar UI reactiva
-      setActiveMeasureIndex(currentMIdx)
-      setCurrentBeatIndex(currentBIdx)
+      // Reproducir sonido del pulso
+      playBeatTick(currentBeatIdxRef.current)
+
+      // Actualizar UI reactiva sincronizada con las refs
+      activeMeasureIndexRef.current = currentMeasureIdxRef.current
+      currentBeatIndexRef.current = currentBeatIdxRef.current
+      setActiveMeasureIndex(currentMeasureIdxRef.current)
+      setCurrentBeatIndex(currentBeatIdxRef.current)
 
       // Programar siguiente paso con compensación de deriva de tiempo (drift compensation)
-      const drift = performance.now() - expectedTime
-      expectedTime += beatIntervalMs
-      const nextDelay = Math.max(0, beatIntervalMs - drift)
-      timerId = setTimeout(step, nextDelay)
+      const drift = performance.now() - expectedBeatTimeRef.current
+      expectedBeatTimeRef.current += activeParams.beatIntervalMs
+      const nextDelay = Math.max(0, activeParams.beatIntervalMs - drift)
+      playbackTimerRef.current = setTimeout(step, nextDelay)
     }
 
-    timerId = setTimeout(step, beatIntervalMs)
+    stepRunnerRef.current = step
+    playbackTimerRef.current = setTimeout(step, initialParams.beatIntervalMs)
 
     return () => {
       isCancelled = true
-      if (timerId) clearTimeout(timerId)
+      stepRunnerRef.current = null
+      if (playbackTimerRef.current) {
+        clearTimeout(playbackTimerRef.current)
+        playbackTimerRef.current = null
+      }
     }
-  }, [isPlaying, scrollToSection])
+  }, [isPlaying, scrollToSection, getSectionPlaybackParams, playBeatTick])
 
   // WakeLock: Mantener la pantalla encendida en el dispositivo móvil durante la interpretación
   const wakeLockRef = useRef<any>(null)
@@ -821,22 +931,23 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
     }
   }, [isPlaying, requestWakeLock, releaseWakeLock])
 
-  // Clic sobre compás: enfocar la sección completa sin auto-scroll molesto durante la edición
+  // Clic sobre compás: saltar inmediatamente a ese compás (y sincronizar el reloj si está reproduciendo)
   const handleMeasureClick = useCallback(
-    (clickedMeasure: Measure) => {
-      const foundSection = sections.find((s) => s.measures.some((m) => m.id === clickedMeasure.id))
-      if (foundSection) {
-        setActiveSectionId(foundSection.id)
-        if (isPlaying) {
-          const mIdx = foundSection.measures.findIndex((m) => m.id === clickedMeasure.id)
-          if (mIdx !== -1) {
-            setActiveMeasureIndex(mIdx)
-            setCurrentBeatIndex(0)
-          }
-        }
-      }
+    (clickedMeasure: Measure, sectionId?: string, measureIndex?: number, passIndex?: number) => {
+      const foundSection = sectionId
+        ? sectionsRef.current.find((s) => s.id === sectionId)
+        : sectionsRef.current.find((s) => s.measures.some((m) => m.id === clickedMeasure.id))
+      if (!foundSection) return
+
+      const resolvedIdx =
+        measureIndex !== undefined
+          ? measureIndex
+          : foundSection.measures.findIndex((m) => m.id === clickedMeasure.id)
+      const targetIdx = resolvedIdx !== -1 ? resolvedIdx : 0
+
+      handleJumpToMeasure(foundSection.id, targetIdx, passIndex)
     },
-    [sections, isPlaying]
+    [handleJumpToMeasure]
   )
 
   // Atajos de Teclado y Pedal Bluetooth:
@@ -1610,7 +1721,7 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
       )}
 
       {/* Lista de Secciones con sus Compases */}
-      <div className="space-y-4 pt-16 pb-36">
+      <div className={cn('pb-36', effectiveIsEditing ? 'space-y-4 pt-4' : 'space-y-2.5 pt-2.5')}>
         {sections.map((section, sIdx) => {
           const isSectionActive = section.id === activeSectionId
           const isCurrentlyPlayingSection = Boolean(isPlaying && isSectionActive)

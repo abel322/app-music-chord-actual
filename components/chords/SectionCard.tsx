@@ -61,7 +61,12 @@ export interface SectionCardProps {
   onRemove?: (sectionId: string) => void
   onUpdateGuideLyrics?: (sectionId: string, lyrics: string) => void
   onUpdateLyrics?: (sectionId: string, lyrics: string) => void
-  onMeasureClick?: (measure: Measure) => void
+  onMeasureClick?: (
+    measure: Measure,
+    sectionId?: string,
+    measureIndex?: number,
+    passIndex?: number
+  ) => void
   onUpdateMeasures?: (sectionId: string, measures: Measure[]) => void
   onAddMeasures?: (sectionId: string, count: number) => void
   onRemoveMeasure?: (sectionId: string, measureId: string) => void
@@ -196,7 +201,7 @@ export function SectionCard({
   const effectiveCurrentRepeat = isThisSectionActive ? effectiveCurrentPassIndex + 1 : 1
   const effectiveTotalRepeats = calculatedTotalPasses
   const effectiveNextSectionName = nextSectionName
-  const effectiveIsCollapsed = isPlaying ? false : isCollapsed
+  const effectiveIsCollapsed = !isEditing || isPlaying ? false : isCollapsed
 
   const blockSummary = useMemo(() => {
     const totalMeasures = section.measures.length * calculatedTotalPasses
@@ -451,56 +456,57 @@ export function SectionCard({
           : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-sm'
       )}
     >
-      {/* 2. Cabecera de Sección Adhesiva (Sticky Section Header Contextual) */}
+      {/* 2. Cabecera de Sección Adhesiva (Ultra-compacta en Lectura/Escenario; completa en Edición) */}
       <div className={cn(
         "sticky top-[132px] md:top-[76px] z-10 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-b rounded-t-2xl flex items-center justify-between text-white shadow-sm transition-all",
-        isPlaying ? "py-1 px-2.5 min-h-[28px] gap-2" : "py-1.5 px-3 flex-wrap gap-2.5",
+        !isEditing ? "py-1 px-2.5 min-h-[32px] gap-2" : "py-1.5 px-3 flex-wrap gap-2.5",
         isThisSectionActive ? "border-cyan-500/40" : "border-slate-800/80"
       )}>
-        {isPlaying ? (
-          /* MODO EN REPRODUCCIÓN: Barra superior miniaturizada a 1 sola línea delgada (py-1 px-2.5 min-h-[28px]) */
+        {!isEditing ? (
+          /* MODO LECTURA / ESCENARIO: Cabecera ultra-compacta de 1 sola fila (~32px) */
           <>
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-              <div className="w-5 h-5 rounded bg-primary-500/20 border border-primary-500/40 flex items-center justify-center text-primary-300 font-bold text-[9px] uppercase shrink-0">
-                {getSectionBadge(section.type, section.label)}
-              </div>
-
-              <h2 className="text-xs font-bold text-white truncate max-w-[130px] sm:max-w-[240px] uppercase">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-extrabold tracking-wide text-white truncate uppercase leading-none">
                 {section.label}
               </h2>
 
               {isThisSectionActive && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-cyan-400 text-slate-950 shadow-sm shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-cyan-400 text-slate-950 shadow-sm shrink-0">
                   ● EN CURSO
                 </span>
               )}
             </div>
 
-            {/* Selector de repeticiones reemplazado por badge estático pequeño o contador grande de vuelta */}
             <div className="flex items-center gap-1.5 shrink-0">
               {calculatedTotalPasses > 1 ? (
                 <button
                   type="button"
-                  onClick={() => onAdvancePass?.(section.id)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onAdvancePass?.(section.id)
+                  }}
                   className={cn(
-                    'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md font-mono font-black text-xs shadow-xs cursor-pointer select-none active:scale-95 transition-all',
-                    effectiveCurrentPassIndex === calculatedTotalPasses - 1
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-black text-[11px] shadow-xs cursor-pointer select-none active:scale-95 transition-all',
+                    isPlaying && effectiveCurrentPassIndex === calculatedTotalPasses - 1
                       ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-300 animate-pulse'
-                      : 'bg-purple-600 hover:bg-purple-500 text-white'
+                      : 'bg-purple-600/90 hover:bg-purple-500 text-white'
                   )}
                   title="Toca para avanzar a la siguiente vuelta"
                 >
-                  <span>{effectiveCurrentPassIndex === calculatedTotalPasses - 1 ? '⚠️ VUELTA' : 'VUELTA'}</span>
-                  <span className="text-sm font-black">
-                    {effectiveCurrentPassIndex + 1}/{calculatedTotalPasses}
-                  </span>
-                  {effectiveCurrentPassIndex === calculatedTotalPasses - 1 && effectiveNextSectionName && (
-                    <span className="text-[10px] opacity-90 hidden sm:inline">→ {effectiveNextSectionName}</span>
+                  {isPlaying || effectiveLyricPasses.length > 1 || effectiveCurrentPassIndex > 0 ? (
+                    <>
+                      <span>VUELTA</span>
+                      <span>
+                        {effectiveCurrentPassIndex + 1}/{calculatedTotalPasses}
+                      </span>
+                    </>
+                  ) : (
+                    <span>{calculatedTotalPasses}x</span>
                   )}
                 </button>
               ) : (
                 <span
-                  className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold select-none bg-slate-800 text-slate-400 border border-slate-700/60"
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold select-none bg-slate-800 text-slate-300 border border-slate-700/60"
                   title="1 vuelta"
                 >
                   1x
@@ -509,7 +515,7 @@ export function SectionCard({
             </div>
           </>
         ) : (
-          /* MODO PAUSADO / NORMAL: Cabecera completa con controles de edición, letra y selector de repeticiones */
+          /* MODO EDICIÓN: Cabecera completa con controles de edición, letra y selector de repeticiones */
           <>
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
               {/* Botón Acordeón Colapsar / Expandir */}
@@ -533,37 +539,12 @@ export function SectionCard({
 
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  {isEditing ? (
-                    <input
-                      type="text"
-                      value={section.label}
-                      onChange={(e) => onUpdateLabel?.(section.id, e.target.value.toUpperCase())}
-                      className="font-black text-base sm:text-lg text-white bg-slate-800/80 border border-slate-700/80 focus:outline-none focus:ring-1 focus:ring-primary-500 rounded px-1.5 -ml-1 leading-tight max-w-[130px] sm:max-w-[200px] uppercase"
-                    />
-                  ) : (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="font-black text-base sm:text-lg text-white leading-tight truncate uppercase">
-                        {section.label}
-                      </h2>
-                      {isThisSectionActive && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-cyan-400 text-slate-950 shadow-sm animate-pulse shrink-0">
-                          ● EN CURSO
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Badge de modulación en modo lectura */}
-                  {!isEditing && onUpdateSectionKey && (
-                    <div>
-                      <SectionKeyControl
-                        section={section}
-                        globalKey={globalKey}
-                        isEditing={false}
-                        onUpdateSectionKey={onUpdateSectionKey}
-                      />
-                    </div>
-                  )}
+                  <input
+                    type="text"
+                    value={section.label}
+                    onChange={(e) => onUpdateLabel?.(section.id, e.target.value.toUpperCase())}
+                    className="font-black text-base sm:text-lg text-white bg-slate-800/80 border border-slate-700/80 focus:outline-none focus:ring-1 focus:ring-primary-500 rounded px-1.5 -ml-1 leading-tight max-w-[130px] sm:max-w-[200px] uppercase"
+                  />
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap mt-0.5">
@@ -581,7 +562,7 @@ export function SectionCard({
                   </div>
 
                   {/* Selector de Sincronización Armónica para Secciones Repetidas */}
-                  {isEditing && hasDuplicateSections && (
+                  {hasDuplicateSections && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
@@ -619,163 +600,75 @@ export function SectionCard({
                       </button>
                     </div>
                   )}
-
-                  {/* Badge visible de tempo personalizado solo en modo lectura para evitar duplicidad */}
-                  {!isEditing && section.tempoOverride && (
-                    <div>
-                      <SectionTempoControl
-                        sectionId={section.id}
-                        tempoOverride={section.tempoOverride}
-                        globalTempo={globalTempo}
-                        isEditing={false}
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
 
             {/* Acciones de administración de sección en la cabecera (Reordenar / Duplicar / Eliminar) */}
-            {isEditing && (
-              <div className="flex items-center gap-1 shrink-0 justify-end">
-                {isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onMoveUp?.(index)}
-                      disabled={index === 0}
-                      className={cn(
-                        'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer',
-                        index === 0 && 'opacity-30 cursor-not-allowed pointer-events-none'
-                      )}
-                      title="Mover sección arriba (↑)"
-                      aria-label="Mover sección arriba"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onMoveDown?.(index)}
-                      disabled={index === totalSections - 1}
-                      className={cn(
-                        'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer',
-                        index === totalSections - 1 && 'opacity-30 cursor-not-allowed pointer-events-none'
-                      )}
-                      title="Mover sección abajo (↓)"
-                      aria-label="Mover sección abajo"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-
-                {/* Duplicar Sección */}
-                {isAdmin && onDuplicate && (
+            <div className="flex items-center gap-1 shrink-0 justify-end">
+              {isAdmin && (
+                <>
                   <button
                     type="button"
-                    onClick={() => onDuplicate(section.id)}
-                    className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer"
-                    title="Duplicar sección"
-                    aria-label="Duplicar sección"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
-                {/* Eliminar Sección */}
-                {isAdmin && onRemove && (
-                  <button
-                    type="button"
-                    onClick={() => onRemove(section.id)}
-                    className="p-1.5 text-slate-300 hover:text-red-400 hover:bg-red-950/40 rounded-lg transition-colors border border-slate-700 cursor-pointer"
-                    title="Eliminar sección"
-                    aria-label="Eliminar sección"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Botones discretos en modo lectura */}
-            {!isEditing && (
-              <div className="flex items-center gap-2 shrink-0 justify-end flex-wrap">
-                {/* Badge grande interactivo VUELTA X / Total en modo normal si hay más de 1 vuelta */}
-                {calculatedTotalPasses > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => onAdvancePass?.(section.id)}
+                    onClick={() => onMoveUp?.(index)}
+                    disabled={index === 0}
                     className={cn(
-                      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono font-bold text-xs transition-transform active:scale-95 cursor-pointer shadow-xs border',
-                      effectiveCurrentPassIndex === calculatedTotalPasses - 1
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                        : 'bg-purple-900/80 hover:bg-purple-800 text-purple-200 border-purple-700/80'
+                      'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer',
+                      index === 0 && 'opacity-30 cursor-not-allowed pointer-events-none'
                     )}
-                    title="Clic para avanzar a la siguiente vuelta"
+                    title="Mover sección arriba (↑)"
+                    aria-label="Mover sección arriba"
                   >
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">Vuelta</span>
-                    <span className="text-sm font-extrabold">{effectiveCurrentPassIndex + 1}</span>
-                    <span className="text-purple-400">/</span>
-                    <span className="text-xs text-purple-300">{calculatedTotalPasses}</span>
+                    <ArrowUp className="w-3.5 h-3.5" />
                   </button>
-                )}
 
-                {hasAnyLyrics && (
                   <button
                     type="button"
-                    onClick={() => setIsLyricsOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-950/60 text-purple-300 border border-purple-800/80 hover:bg-purple-900/60 transition-colors shrink-0 cursor-pointer"
-                    title="Ver o editar vueltas de letra lírica de esta sección"
+                    onClick={() => onMoveDown?.(index)}
+                    disabled={index === totalSections - 1}
+                    className={cn(
+                      'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer',
+                      index === totalSections - 1 && 'opacity-30 cursor-not-allowed pointer-events-none'
+                    )}
+                    title="Mover sección abajo (↓)"
+                    aria-label="Mover sección abajo"
                   >
-                    <span>📝 Letra</span>
-                    <span className="text-[10px] font-bold">
-                      ({effectiveLyricPasses.length > 1 ? `${effectiveLyricPasses.length} vueltas` : lineCount})
-                    </span>
+                    <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                )}
+                </>
+              )}
 
-                {isAdmin && (onMoveUp || onMoveDown) && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    {onMoveUp && (
-                      <button
-                        type="button"
-                        onClick={() => onMoveUp(index)}
-                        disabled={index === 0}
-                        className={cn(
-                          'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700',
-                          index === 0 && 'opacity-30 cursor-not-allowed pointer-events-none'
-                        )}
-                        title="Mover sección arriba (↑)"
-                        aria-label="Mover sección arriba"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {onMoveDown && (
-                      <button
-                        type="button"
-                        onClick={() => onMoveDown(index)}
-                        disabled={index === totalSections - 1}
-                        className={cn(
-                          'p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700',
-                          index === totalSections - 1 && 'opacity-30 cursor-not-allowed pointer-events-none'
-                        )}
-                        title="Mover sección abajo (↓)"
-                        aria-label="Mover sección abajo"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+              {/* Duplicar Sección */}
+              {isAdmin && onDuplicate && (
+                <button
+                  type="button"
+                  onClick={() => onDuplicate(section.id)}
+                  className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-700 cursor-pointer"
+                  title="Duplicar sección"
+                  aria-label="Duplicar sección"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Eliminar Sección */}
+              {isAdmin && onRemove && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(section.id)}
+                  className="p-1.5 text-slate-300 hover:text-red-400 hover:bg-red-950/40 rounded-lg transition-colors border border-slate-700 cursor-pointer"
+                  title="Eliminar sección"
+                  aria-label="Eliminar sección"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </>
         )}
       </div>
 
-      {/* Franja compacta de referencia de letra (Siempre visible si hay letra, sin opacar compases) */}
+      {/* Selector de vueltas de letra cuando hay múltiples vueltas y segmentos */}
       {!effectiveIsCollapsed && (hasAnyLyrics || hasActiveSegments) && (
         hasActiveSegments ? (
           effectiveLyricPasses.length > 1 ? (
@@ -811,64 +704,40 @@ export function SectionCard({
                   </button>
                 )}
               </div>
-              <span className="text-[11px] font-mono text-cyan-400/80 italic hidden sm:inline">
-                Letra dividida por compases (ver abajo)
-              </span>
+              {isEditing && (
+                <span className="text-[11px] font-mono text-cyan-400/80 italic hidden sm:inline">
+                  Letra dividida por compases (ver abajo)
+                </span>
+              )}
             </div>
           ) : null
-        ) : (
-          <div className="px-2.5 py-1.5 bg-slate-900/90 border-b border-slate-800 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-2.5">
-            {/* Selector táctil de vueltas si la sección tiene más de 1 vuelta de letra definida */}
-            {effectiveLyricPasses.length > 1 && (
-              <div className="flex items-center gap-1 shrink-0 mt-0.5">
-                {effectiveLyricPasses.map((p, pIdx) => {
-                  const isActive = pIdx === activePassIndexInCycle
-                  return (
-                    <button
-                      key={p.id || pIdx}
-                      type="button"
-                      onClick={() => onSelectPass?.(section.id, pIdx)}
-                      className={cn(
-                        'px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer border select-none',
-                        isActive
-                          ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black shadow-xs'
-                          : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                      )}
-                      title={`Mostrar letra de ${p.label}`}
-                    >
-                      {p.label || `Vuelta ${pIdx + 1}`}
-                    </button>
-                  )
-                })}
-                {calculatedTotalPasses > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => onAdvancePass?.(section.id)}
-                    className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer select-none"
-                    title="Avanzar a la siguiente vuelta"
-                  >
-                    Sig. →
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Letra de la vuelta activa - Multilínea completa sin truncar */}
-            {activePassLyrics.trim() ? (
-              <div className="text-xs sm:text-sm leading-snug text-cyan-100/95 italic whitespace-normal break-words flex-1 min-w-0">
-                {activePassLyrics.trim()}
-              </div>
-            ) : (
-              <div className="text-[11px] sm:text-xs text-slate-500 italic">
-                (Sin letra para esta vuelta)
-              </div>
-            )}
+        ) : effectiveLyricPasses.length > 1 && isEditing ? (
+          <div className="px-2.5 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center gap-1 flex-wrap">
+            {effectiveLyricPasses.map((p, pIdx) => {
+              const isActive = pIdx === activePassIndexInCycle
+              return (
+                <button
+                  key={p.id || pIdx}
+                  type="button"
+                  onClick={() => onSelectPass?.(section.id, pIdx)}
+                  className={cn(
+                    'px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer border select-none',
+                    isActive
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black shadow-xs'
+                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                  )}
+                  title={`Mostrar letra de ${p.label}`}
+                >
+                  {p.label || `Vuelta ${pIdx + 1}`}
+                </button>
+              )
+            })}
           </div>
-        )
+        ) : null
       )}
 
       {/* Cuerpo de la Sección */}
-      <div className={cn(isPlaying ? "p-2 sm:p-3 space-y-1.5" : "p-3 sm:p-5 space-y-3")}>
+      <div className={cn(isEditing ? "p-3 sm:p-5 space-y-3" : "p-2.5 space-y-2")}>
         {/* Barra de Herramientas de Edición de Sección (Visible solo en Modo Edición / Admin) */}
         {isEditing && (
           <div className="w-full bg-slate-900/40 dark:bg-slate-950/40 rounded-xl p-2.5 my-2 border border-slate-800/80 space-y-2">
@@ -1258,6 +1127,18 @@ export function SectionCard({
           </div>
         ) : (
           <>
+            {/* Letra de sección sin segmentar (limpia y legible justo encima de los compases) */}
+            {!hasActiveSegments && activePassLyrics.trim() ? (
+              <div
+                className={cn(
+                  'text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5 whitespace-pre-line break-words',
+                  isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
+                )}
+              >
+                {activePassLyrics.trim()}
+              </div>
+            ) : null}
+
             {/* Letra de Guía Rítmica / Frase Lírica de la Sección */}
             {isEditing ? (
               <div className="pt-0.5">
@@ -1271,7 +1152,12 @@ export function SectionCard({
               </div>
             ) : (
               section.guideLyrics?.trim() ? (
-                <p className="text-xs sm:text-sm text-slate-400 italic mb-1 tracking-wide">
+                <p
+                  className={cn(
+                    'text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5',
+                    isThisSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
+                  )}
+                >
                   {section.guideLyrics.trim()}
                 </p>
               ) : null
@@ -1286,6 +1172,7 @@ export function SectionCard({
                 diatonicChords={sectionDiatonicChords}
                 viewMode={viewMode}
                 isEditing={isEditing}
+                isSectionActive={isThisSectionActive}
                 activeMeasureId={isCurrentlyPlayingSection ? activeMeasureId : null}
                 currentBeatIndex={isCurrentlyPlayingSection ? currentBeatIndex : null}
                 isPlaying={isPlaying}
@@ -1296,7 +1183,9 @@ export function SectionCard({
                 totalRepeats={effectiveTotalRepeats}
                 nextSectionName={effectiveNextSectionName}
                 lyricSegments={activePassSegments}
-                onMeasureClick={(clickedMeasure) => onMeasureClick?.(clickedMeasure)}
+                onMeasureClick={(clickedMeasure, mIdx) =>
+                  onMeasureClick?.(clickedMeasure, section.id, mIdx, effectiveCurrentPassIndex)
+                }
                 onUpdateMeasures={(updatedMeasures) => onUpdateMeasures(section.id, updatedMeasures)}
                 onAddMeasures={(count) => onAddMeasures(section.id, count)}
                 onRemoveMeasure={(measureId) => onRemoveMeasure(section.id, measureId)}

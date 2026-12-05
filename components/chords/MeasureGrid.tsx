@@ -84,6 +84,7 @@ interface MeasureGridProps {
   diatonicChords?: string[]
   viewMode?: 'stage' | 'wide'
   isEditing?: boolean
+  isSectionActive?: boolean
   activeMeasureId?: string | null
   currentBeatIndex?: number | null
   isPlaying?: boolean
@@ -97,7 +98,7 @@ interface MeasureGridProps {
   onUpdateMeasures: (updatedMeasures: Measure[]) => void
   onAddMeasures?: (count: number) => void
   onRemoveMeasure?: (measureId: string) => void
-  onMeasureClick?: (measure: Measure) => void
+  onMeasureClick?: (measure: Measure, measureIndex?: number) => void
 }
 
 export function MeasureGrid({
@@ -107,6 +108,7 @@ export function MeasureGrid({
   diatonicChords = [],
   viewMode = 'stage',
   isEditing = false,
+  isSectionActive = false,
   activeMeasureId = null,
   currentBeatIndex = null,
   isPlaying = false,
@@ -509,7 +511,7 @@ export function MeasureGrid({
         onDragCancel={handleDragCancel}
       >
         <SortableContext items={measures.map((m) => m.id)} strategy={rectSortingStrategy}>
-          <div className={cn("w-full max-w-full", isPlaying ? "space-y-2" : "space-y-6")}>
+          <div className={cn("w-full max-w-full", isEditing ? "space-y-5" : "space-y-2.5")}>
             {rows.map((rowMeasures, rowIdx) => {
               const startIdx = rowIdx * rowChunk
               const hasBracket = rowMeasures.some((m) => cadenceBrackets[m.id])
@@ -527,20 +529,31 @@ export function MeasureGrid({
 
               return (
                 <div key={rowIdx} className="space-y-1 relative group/row">
-                  {/* Franja de letra asignada a esta línea de compases (ej. C.1 - C.4 o C.5 - C.8) */}
+                  {/* Franja de letra asignada a esta línea de compases */}
                   {matchingSegment && matchingSegment.text.trim() && (
-                    <div className="w-full whitespace-normal break-words leading-snug text-xs sm:text-sm text-cyan-100/95 bg-slate-900/85 px-3 py-1.5 rounded-t-lg border-x border-t border-slate-800 italic shadow-xs flex items-center justify-between gap-2">
-                      <div className="flex-1 min-w-0">
+                    isEditing ? (
+                      <div className="w-full whitespace-normal break-words leading-snug text-xs sm:text-sm text-cyan-100/95 bg-slate-900/85 px-3 py-1.5 rounded-t-lg border-x border-t border-slate-800 italic shadow-xs flex items-center justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          {matchingSegment.text.trim()}
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-cyan-400/80 bg-cyan-950/60 border border-cyan-800/60 px-1.5 py-0.5 rounded shrink-0 not-italic select-none">
+                          C.{matchingSegment.startMeasure}–{matchingSegment.endMeasure}
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        className={cn(
+                          'w-full whitespace-pre-line break-words text-[13.5px] sm:text-sm font-medium leading-snug mb-1.5 px-0.5',
+                          isSectionActive ? 'text-slate-100' : 'text-slate-800 dark:text-slate-100'
+                        )}
+                      >
                         {matchingSegment.text.trim()}
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-cyan-400/80 bg-cyan-950/60 border border-cyan-800/60 px-1.5 py-0.5 rounded shrink-0 not-italic select-none">
-                        C.{matchingSegment.startMeasure}–{matchingSegment.endMeasure}
-                      </span>
-                    </div>
+                    )
                   )}
 
-                  {/* Encabezado sutil de línea / sistema musical (Oculto cuando isPlaying === true o si ya tiene franja de letra) */}
-                  {!isPlaying && (!matchingSegment || !matchingSegment.text.trim()) && (
+                  {/* Encabezado sutil de línea / sistema musical (Visible únicamente en Modo Edición) */}
+                  {isEditing && (!matchingSegment || !matchingSegment.text.trim()) && (
                     <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-slate-500 dark:text-slate-400 text-[10px] tracking-wider uppercase">
@@ -551,31 +564,29 @@ export function MeasureGrid({
                         </span>
                       </div>
 
-                      {isEditing && (
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateRow(rowIdx)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 transition-all opacity-80 hover:opacity-100 cursor-pointer shadow-2xs"
-                          title={`Duplicar estos ${rowMeasures.length} compases (C.${startIdx + 1}–C.${startIdx + rowMeasures.length})`}
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span className="truncate">Duplicar <span className="hidden sm:inline">estos </span>{rowMeasures.length} compases</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateRow(rowIdx)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 transition-all opacity-80 hover:opacity-100 cursor-pointer shadow-2xs"
+                        title={`Duplicar estos ${rowMeasures.length} compases (C.${startIdx + 1}–C.${startIdx + rowMeasures.length})`}
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span className="truncate">Duplicar <span className="hidden sm:inline">estos </span>{rowMeasures.length} compases</span>
+                      </button>
                     </div>
                   )}
 
                   {/* Grid de compases de esta línea */}
                   <div className={cn(
-                    'grid w-full max-w-full pb-1',
+                    'grid w-full max-w-full pb-0.5',
                     isWide ? 'grid-cols-2 gap-2' : 'grid-cols-4 gap-1.5',
                     hasBracket
                       ? 'pt-7 sm:pt-8 gap-y-8 sm:gap-y-9'
                       : isWide
                         ? 'pt-0.5 gap-y-2'
-                        : isPlaying
-                          ? 'pt-0 gap-y-1 sm:gap-y-1.5'
-                          : 'pt-1 gap-y-1.5 sm:gap-y-2'
+                        : isEditing
+                          ? 'pt-1 gap-y-1.5 sm:gap-y-2'
+                          : 'pt-0 gap-y-1.5'
                   )}>
                     {rowMeasures.map((measure, mIdx) => {
                       const globalIndex = startIdx + mIdx
@@ -614,7 +625,7 @@ export function MeasureGrid({
                           sectionRepeatEnd={sectionRepeatEnd}
                           onClick={() => {
                             if (isEditing) setSelectedMeasureId(measure.id)
-                            onMeasureClick?.(measure)
+                            onMeasureClick?.(measure, globalIndex)
                           }}
                           onToggleSelect={handleToggleSelectMeasure}
                           onDuplicate={isEditing ? handleDuplicate : undefined}
