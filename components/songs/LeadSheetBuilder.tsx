@@ -21,7 +21,8 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
-  Youtube
+  Youtube,
+  Folder
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { TapTempoButton } from '@/components/ui/TapTempoButton'
@@ -75,6 +76,8 @@ interface LeadSheetBuilderProps {
     content?: string | null
   }
   isEditing?: boolean
+  repertoires?: { id: string; name: string; color?: string }[]
+  initialRepertoireId?: string
 }
 
 const SECTION_TYPES = [
@@ -90,7 +93,12 @@ const SECTION_TYPES = [
 
 const MUSICAL_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
-export function LeadSheetBuilder({ initialData, isEditing = false }: LeadSheetBuilderProps) {
+export function LeadSheetBuilder({
+  initialData,
+  isEditing = false,
+  repertoires = [],
+  initialRepertoireId = '',
+}: LeadSheetBuilderProps) {
   const router = useRouter()
 
   // Datos Generales de la Canción
@@ -102,6 +110,7 @@ export function LeadSheetBuilder({ initialData, isEditing = false }: LeadSheetBu
   const [tempoInput, setTempoInput] = useState<string>(initialData?.tempo?.toString() || '120')
   const [genre, setGenre] = useState(initialData?.genre || '')
   const [youtubeUrl, setYoutubeUrl] = useState(initialData?.youtubeUrl || '')
+  const [selectedRepertoireId, setSelectedRepertoireId] = useState<string>(initialRepertoireId || '')
   const [isYouTubeModalOpen, setIsYouTubeModalOpen] = useState(false)
 
   const handleCommitTempo = () => {
@@ -527,6 +536,7 @@ export function LeadSheetBuilder({ initialData, isEditing = false }: LeadSheetBu
         youtubeUrl: youtubeUrl.trim() || undefined,
         lyrics: fullLyrics,
         sections: sections as any,
+        ...(!isEditing ? { repertoireId: selectedRepertoireId || null } : {}),
       }
 
       let songId = initialData?.id
@@ -539,7 +549,11 @@ export function LeadSheetBuilder({ initialData, isEditing = false }: LeadSheetBu
       }
 
       // Redirigir a la vista especializada de Acordes (Lead Sheet)
-      router.push(`/dashboard/songs/chords/${songId}`)
+      router.push(
+        !isEditing && selectedRepertoireId
+          ? `/dashboard/songs/chords/${songId}?repertoireId=${selectedRepertoireId}`
+          : `/dashboard/songs/chords/${songId}`
+      )
       router.refresh()
     } catch (err: any) {
       console.error('Error al guardar canción:', err)
@@ -727,6 +741,28 @@ export function LeadSheetBuilder({ initialData, isEditing = false }: LeadSheetBu
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
+
+          {/* Carpeta / Repertorio (Opcional al crear canción) */}
+          {!isEditing && repertoires && repertoires.length > 0 && (
+            <div className="space-y-1 md:col-span-2 lg:col-span-4">
+              <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Folder className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Carpeta / Repertorio (Opcional)</span>
+              </label>
+              <select
+                value={selectedRepertoireId}
+                onChange={(e) => setSelectedRepertoireId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">Sin carpeta (Biblioteca general)</option>
+                {repertoires.map((rep) => (
+                  <option key={rep.id} value={rep.id}>
+                    📂 {rep.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Enlace de YouTube */}
           <div className="space-y-1 md:col-span-2 lg:col-span-4">

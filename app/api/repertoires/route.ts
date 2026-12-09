@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { isServerAdmin, getAdminUserId } from '@/lib/admin-auth'
 import { ensureRepertoiresTables } from '@/lib/db/ensureRepertoiresTables'
@@ -16,6 +17,9 @@ export async function GET(req: NextRequest) {
     const repertoires = await prisma.repertoire.findMany({
       orderBy: { updatedAt: 'desc' },
       include: {
+        _count: {
+          select: { songs: true },
+        },
         songs: {
           orderBy: { order: 'asc' },
           include: {
@@ -76,6 +80,23 @@ export async function POST(req: NextRequest) {
 
     await ensureRepertoiresTables()
 
+    let validSongIds: string[] = []
+    if (Array.isArray(songIds) && songIds.length > 0) {
+      const uniqueIds = Array.from(
+        new Set(
+          songIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        )
+      )
+      if (uniqueIds.length > 0) {
+        const existingSongs = await prisma.song.findMany({
+          where: { id: { in: uniqueIds } },
+          select: { id: true },
+        })
+        const validSet = new Set(existingSongs.map((s) => s.id))
+        validSongIds = uniqueIds.filter((id) => validSet.has(id))
+      }
+    }
+
     const repertoire = await prisma.repertoire.create({
       data: {
         name: name.trim(),
@@ -83,9 +104,9 @@ export async function POST(req: NextRequest) {
         color: color || 'indigo',
         eventDate: eventDate ? new Date(eventDate) : null,
         userId: adminUserId,
-        songs: Array.isArray(songIds) && songIds.length > 0
+        songs: validSongIds.length > 0
           ? {
-              create: songIds.map((songId: string, index: number) => ({
+              create: validSongIds.map((songId: string, index: number) => ({
                 songId,
                 order: index,
               })),
@@ -93,6 +114,9 @@ export async function POST(req: NextRequest) {
           : undefined,
       },
       include: {
+        _count: {
+          select: { songs: true },
+        },
         songs: {
           orderBy: { order: 'asc' },
           include: {
@@ -112,6 +136,10 @@ export async function POST(req: NextRequest) {
         },
       },
     })
+
+    revalidatePath('/dashboard/songs')
+    revalidatePath('/dashboard/songs/chords')
+    revalidatePath('/dashboard/songs/lyrics')
 
     return NextResponse.json({ repertoire }, { status: 201 })
   } catch (error) {

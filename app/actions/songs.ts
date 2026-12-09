@@ -10,6 +10,7 @@ import {
 } from '@/lib/validations/song'
 import { parseChords, detectKey } from '@/lib/chord-parser'
 import { isServerAdmin, getAdminUserId } from '@/lib/admin-auth'
+import { ensureRepertoiresTables } from '@/lib/db/ensureRepertoiresTables'
 
 /**
  * Server Action para crear una nueva canción con secciones e instrumentos validados.
@@ -24,6 +25,19 @@ export async function createSongAction(rawData: SongInput) {
 
   // Validación rigurosa con Zod (asegura que cada sección contenga instruments: string[])
   const data = SongInputSchema.parse(rawData)
+  const targetRepertoireId = (data.repertoireId || data.folderId || '').trim() || null
+
+  let targetRepertoire: { id: string; songs: { order: number }[] } | null = null
+  if (targetRepertoireId) {
+    await ensureRepertoiresTables()
+    targetRepertoire = await prisma.repertoire.findUnique({
+      where: { id: targetRepertoireId },
+      include: { songs: { select: { order: true } } },
+    })
+    if (!targetRepertoire) {
+      throw new Error('La carpeta o repertorio seleccionado no existe')
+    }
+  }
 
   // Generar letras y acordes por defecto si no vienen especificados
   const rawContent = data.content || data.lyrics || ''
@@ -56,6 +70,26 @@ export async function createSongAction(rawData: SongInput) {
       userId,
     },
   })
+
+  if (targetRepertoireId && targetRepertoire) {
+    const maxOrder = targetRepertoire.songs.length > 0
+      ? Math.max(...targetRepertoire.songs.map((s) => s.order))
+      : -1
+    await prisma.repertoireSong.upsert({
+      where: {
+        repertoireId_songId: {
+          repertoireId: targetRepertoireId,
+          songId: song.id,
+        },
+      },
+      create: {
+        repertoireId: targetRepertoireId,
+        songId: song.id,
+        order: maxOrder + 1,
+      },
+      update: {},
+    })
+  }
 
   revalidatePath('/dashboard/songs')
   revalidatePath('/dashboard/songs/chords')

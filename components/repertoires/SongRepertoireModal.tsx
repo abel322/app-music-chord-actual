@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { FolderPlus, X, Check, Folder, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { RepertoireData } from '@/types/repertoire'
@@ -28,13 +28,21 @@ export function SongRepertoireModal({
   onOpenCreateRepertoire,
 }: SongRepertoireModalProps) {
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    setErrorMessage(null)
+  }, [isOpen, song.id])
 
   if (!isOpen) return null
 
   const handleToggle = async (repId: string, currentIncluded: boolean) => {
+    setErrorMessage(null)
     setLoadingMap((prev) => ({ ...prev, [repId]: true }))
     try {
       await onToggleSongInRepertoire(repId, song.id, !currentIncluded)
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'No se pudo actualizar la carpeta')
     } finally {
       setLoadingMap((prev) => ({ ...prev, [repId]: false }))
     }
@@ -64,6 +72,12 @@ export function SongRepertoireModal({
 
         {/* Lista de Carpetas con Checkboxes */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 font-medium">
+              {errorMessage}
+            </div>
+          )}
+
           {repertoires.length === 0 ? (
             <div className="text-center py-8 text-xs text-gray-400 space-y-3">
               <Folder className="w-10 h-10 mx-auto text-gray-300 dark:text-slate-700" />

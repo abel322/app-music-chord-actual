@@ -128,7 +128,7 @@ export function ManageRepertoireModal({
         }),
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         throw new Error(data.error || 'Error al actualizar el repertorio')
       }
@@ -148,20 +148,21 @@ export function ManageRepertoireModal({
     }
 
     setIsDeleting(true)
+    setErrorMessage(null)
     try {
       const res = await fetch(`/api/repertoires/${repertoire.id}`, {
         method: 'DELETE',
       })
 
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const data = await res.json()
         throw new Error(data.error || 'Error al eliminar')
       }
 
       onRepertoireDeleted(repertoire.id)
       onClose()
     } catch (err: any) {
-      alert(err.message || 'Error al eliminar la carpeta')
+      setErrorMessage(err.message || 'Error al eliminar la carpeta')
     } finally {
       setIsDeleting(false)
     }

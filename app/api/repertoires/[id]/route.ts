@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { isServerAdmin } from '@/lib/admin-auth'
 import { ensureRepertoiresTables } from '@/lib/db/ensureRepertoiresTables'
@@ -18,6 +19,9 @@ export async function GET(
     const repertoire = await prisma.repertoire.findUnique({
       where: { id: params.id },
       include: {
+        _count: {
+          select: { songs: true },
+        },
         songs: {
           orderBy: { order: 'asc' },
           include: {
@@ -69,7 +73,7 @@ export async function PATCH(
     }
 
     const body = await req.json()
-    const { name, description, color, eventDate, addSongId, removeSongId, orderedSongIds } = body
+    const { name, description, color, eventDate, addSongId, removeSongId, orderedSongIds, songIds } = body
     const repertoireId = params.id
 
     await ensureRepertoiresTables()
@@ -85,19 +89,31 @@ export async function PATCH(
 
     // 1. Añadir canción si se especificó addSongId
     if (addSongId && typeof addSongId === 'string') {
-      const alreadyIn = existing.songs.some((s) => s.songId === addSongId)
-      if (!alreadyIn) {
-        const maxOrder = existing.songs.length > 0
-          ? Math.max(...existing.songs.map((s) => s.order))
-          : -1
-        await prisma.repertoireSong.create({
-          data: {
-            repertoireId,
-            songId: addSongId,
-            order: maxOrder + 1,
-          },
-        })
+      const trimmedSongId = addSongId.trim()
+      const songExists = await prisma.song.findUnique({
+        where: { id: trimmedSongId },
+        select: { id: true },
+      })
+      if (!songExists) {
+        return NextResponse.json({ error: 'La canción seleccionada no existe' }, { status: 404 })
       }
+      const maxOrder = existing.songs.length > 0
+        ? Math.max(...existing.songs.map((s) => s.order))
+        : -1
+      await prisma.repertoireSong.upsert({
+        where: {
+          repertoireId_songId: {
+            repertoireId,
+            songId: trimmedSongId,
+          },
+        },
+        create: {
+          repertoireId,
+          songId: trimmedSongId,
+          order: maxOrder + 1,
+        },
+        update: {},
+      })
     }
 
     // 2. Quitar canción si se especificó removeSongId
@@ -110,26 +126,77 @@ export async function PATCH(
       })
     }
 
-    // 3. Reordenar canciones si se especificó orderedSongIds
-    if (Array.isArray(orderedSongIds)) {
-      await prisma.$transaction(
-        orderedSongIds.map((sId: string, idx: number) =>
-          prisma.repertoireSong.updateMany({
-            where: {
-              repertoireId,
-              songId: sId,
-            },
-            data: {
-              order: idx,
-            },
-          })
+    // 3. Sincronizar lista completa y orden de canciones si se especificó orderedSongIds o songIds
+    const targetSongIds = Array.isArray(orderedSongIds)
+      ? orderedSongIds
+      : Array.isArray(songIds)
+        ? songIds
+        : null
+
+    if (targetSongIds !== null) {
+      const uniqueSongIds = Array.from(
+        new Set(
+          targetSongIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
         )
       )
+
+      if (uniqueSongIds.length > 0) {
+        const existingSongs = await prisma.song.findMany({
+          where: { id: { in: uniqueSongIds } },
+          select: { id: true },
+        })
+        const validSet = new Set(existingSongs.map((s) => s.id))
+        const filteredValidIds = uniqueSongIds.filter((id) => validSet.has(id))
+
+        if (filteredValidIds.length > 0) {
+          await prisma.$transaction([
+            prisma.repertoireSong.deleteMany({
+              where: {
+                repertoireId,
+                songId: { notIn: filteredValidIds },
+              },
+            }),
+            ...filteredValidIds.map((sId: string, idx: number) =>
+              prisma.repertoireSong.upsert({
+                where: {
+                  repertoireId_songId: {
+                    repertoireId,
+                    songId: sId,
+                  },
+                },
+                create: {
+                  repertoireId,
+                  songId: sId,
+                  order: idx,
+                },
+                update: {
+                  order: idx,
+                },
+              })
+            ),
+          ])
+        } else {
+          await prisma.repertoireSong.deleteMany({
+            where: { repertoireId },
+          })
+        }
+      } else {
+        await prisma.repertoireSong.deleteMany({
+          where: { repertoireId },
+        })
+      }
     }
 
-    // 4. Actualizar metadatos si vienen en el body
-    const updateData: any = {}
-    if (name !== undefined) updateData.name = name.trim()
+    // 4. Actualizar metadatos si vienen en el body (siempre refresca updatedAt)
+    const updateData: any = {
+      updatedAt: new Date(),
+    }
+    if (name !== undefined) {
+      if (typeof name !== 'string' || !name.trim()) {
+        return NextResponse.json({ error: 'El nombre del repertorio es obligatorio' }, { status: 400 })
+      }
+      updateData.name = name.trim()
+    }
     if (description !== undefined) updateData.description = description?.trim() || null
     if (color !== undefined) updateData.color = color
     if (eventDate !== undefined) updateData.eventDate = eventDate ? new Date(eventDate) : null
@@ -138,6 +205,9 @@ export async function PATCH(
       where: { id: repertoireId },
       data: updateData,
       include: {
+        _count: {
+          select: { songs: true },
+        },
         songs: {
           orderBy: { order: 'asc' },
           include: {
@@ -157,6 +227,10 @@ export async function PATCH(
         },
       },
     })
+
+    revalidatePath('/dashboard/songs')
+    revalidatePath('/dashboard/songs/chords')
+    revalidatePath('/dashboard/songs/lyrics')
 
     return NextResponse.json({ repertoire: updated })
   } catch (error) {
@@ -187,6 +261,10 @@ export async function DELETE(
     await prisma.repertoire.delete({
       where: { id: params.id },
     })
+
+    revalidatePath('/dashboard/songs')
+    revalidatePath('/dashboard/songs/chords')
+    revalidatePath('/dashboard/songs/lyrics')
 
     return NextResponse.json({ success: true })
   } catch (error) {

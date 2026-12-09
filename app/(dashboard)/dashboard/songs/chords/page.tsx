@@ -9,7 +9,11 @@ export const metadata = {
   description: 'Gestión y catálogo de canciones enfocado en acordes, tonalidades y armonía musical.',
 }
 
-export default async function SongsChordsPage() {
+export default async function SongsChordsPage({
+  searchParams,
+}: {
+  searchParams?: { repertoireId?: string; folderId?: string }
+}) {
   let songs: any[] = []
   let repertoires: any[] = []
 
@@ -28,6 +32,9 @@ export default async function SongsChordsPage() {
     repertoires = await prisma.repertoire.findMany({
       orderBy: { updatedAt: 'desc' },
       include: {
+        _count: {
+          select: { songs: true },
+        },
         songs: {
           orderBy: { order: 'asc' },
           include: {
@@ -63,7 +70,21 @@ export default async function SongsChordsPage() {
     createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : (r.createdAt || new Date().toISOString()),
     updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : (r.updatedAt || new Date().toISOString()),
     eventDate: r.eventDate instanceof Date ? r.eventDate.toISOString() : (r.eventDate || null),
+    songs: Array.isArray(r.songs)
+      ? r.songs.map((rs: any) => ({
+          ...rs,
+          createdAt: rs.createdAt instanceof Date ? rs.createdAt.toISOString() : rs.createdAt,
+        }))
+      : [],
   }))
 
-  return <ChordsClient initialSongs={serializedSongs} initialRepertoires={serializedRepertoires} />
+  const initialRepertoireId = searchParams?.repertoireId || searchParams?.folderId || null
+
+  return (
+    <ChordsClient
+      initialSongs={serializedSongs}
+      initialRepertoires={serializedRepertoires}
+      initialRepertoireId={initialRepertoireId}
+    />
+  )
 }

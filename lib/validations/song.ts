@@ -89,6 +89,8 @@ export const SongInputSchema = z.object({
   chords: z.any().optional().nullable(),
   tags: z.array(z.string()).optional().default([]),
   isFavorite: z.boolean().optional().default(false),
+  repertoireId: z.string().optional().nullable(),
+  folderId: z.string().optional().nullable(),
 })
 
 /**

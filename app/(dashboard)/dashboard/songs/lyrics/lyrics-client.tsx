@@ -16,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   CheckCircle2,
+  AlertCircle,
   Youtube,
   Play,
   FolderPlus,
@@ -55,6 +56,7 @@ interface SerializedSong {
 interface LyricsClientProps {
   initialSongs: SerializedSong[]
   initialRepertoires?: RepertoireData[]
+  initialRepertoireId?: string | null
 }
 
 /**
@@ -117,16 +119,23 @@ function extractLyricsSnippet(song: SerializedSong): { text: string; hasLyrics: 
   }
 }
 
-export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsClientProps) {
+export function LyricsClient({ initialSongs, initialRepertoires = [], initialRepertoireId = null }: LyricsClientProps) {
   const router = useRouter()
   const { isAdmin } = useAuth()
   const [songs, setSongs] = useState<SerializedSong[]>(initialSongs)
   const [repertoires, setRepertoires] = useState<RepertoireData[]>(initialRepertoires)
-  const [selectedRepertoireId, setSelectedRepertoireId] = useState<string | null>(null)
+  const [selectedRepertoireId, setSelectedRepertoireId] = useState<string | null>(initialRepertoireId || null)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'with-lyrics' | 'instrumental'>('all')
   const [songToDelete, setSongToDelete] = useState<SerializedSong | null>(null)
-  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success', duration = 3500) => {
+    setToast({ message, type })
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev))
+    }, duration)
+  }
 
   // Modales de Repertorios
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -214,20 +223,36 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
     const reordered = currentSongs.map((item, idx) => ({ ...item, order: idx }))
     const updatedRepertoire = { ...selectedRepertoire, songs: reordered }
 
+    const previousRepertoires = repertoires
+
     setRepertoires((prev) =>
       prev.map((r) => (r.id === selectedRepertoire.id ? updatedRepertoire : r))
     )
 
     try {
-      await fetch(`/api/repertoires/${selectedRepertoire.id}`, {
+      const res = await fetch(`/api/repertoires/${selectedRepertoire.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           orderedSongIds: reordered.map((s) => s.songId),
         }),
       })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setRepertoires(previousRepertoires)
+        showToast(data.error || 'No se pudo guardar el orden del repertorio', 'error')
+        return
+      }
+      if (data.repertoire) {
+        setRepertoires((prev) =>
+          prev.map((r) => (r.id === selectedRepertoire.id ? data.repertoire : r))
+        )
+      }
+      router.refresh()
     } catch (err) {
       console.error('Error reordering repertoire songs in lyrics:', err)
+      setRepertoires(previousRepertoires)
+      showToast('Error de conexión al reordenar canciones', 'error')
     }
   }
 
@@ -235,42 +260,55 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
   const handleToggleSongInRepertoire = async (
     repertoireId: string,
     songId: string,
-    action: 'add' | 'remove'
+    willInclude: boolean
   ) => {
     try {
       const res = await fetch(`/api/repertoires/${repertoireId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          action === 'add' ? { addSongId: songId } : { removeSongId: songId }
+          willInclude ? { addSongId: songId } : { removeSongId: songId }
         ),
       })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.repertoire) {
-          setRepertoires((prev) =>
-            prev.map((r) => (r.id === repertoireId ? data.repertoire : r))
-          )
-        }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.repertoire) {
+        const msg = data.error || 'No se pudo actualizar la carpeta'
+        showToast(msg, 'error')
+        throw new Error(msg)
       }
-    } catch (err) {
+
+      setRepertoires((prev) =>
+        prev.map((r) => (r.id === repertoireId ? data.repertoire : r))
+      )
+      router.refresh()
+      const targetRep = repertoires.find((r) => r.id === repertoireId)
+      showToast(
+        willInclude
+          ? `Canción añadida a «${targetRep?.name || data.repertoire.name || 'Carpeta'}»`
+          : `Canción retirada de «${targetRep?.name || data.repertoire.name || 'Carpeta'}»`,
+        'success',
+        3000
+      )
+    } catch (err: any) {
       console.error('Error toggling song in repertoire:', err)
+      showToast(err?.message || 'Error al comunicarse con el servidor', 'error')
+      throw err
     }
   }
 
   const handleRepertoireCreated = (newRep: RepertoireData) => {
     setRepertoires((prev) => [newRep, ...prev])
     setSelectedRepertoireId(newRep.id)
-    setToastMessage(`Carpeta «${newRep.name}» creada correctamente`)
-    setTimeout(() => setToastMessage(null), 3500)
+    router.refresh()
+    showToast(`Carpeta «${newRep.name}» creada correctamente`)
   }
 
   const handleRepertoireUpdated = (updatedRep: RepertoireData) => {
     setRepertoires((prev) =>
       prev.map((r) => (r.id === updatedRep.id ? updatedRep : r))
     )
-    setToastMessage(`Carpeta «${updatedRep.name}» actualizada`)
-    setTimeout(() => setToastMessage(null), 3500)
+    router.refresh()
+    showToast(`Carpeta «${updatedRep.name}» actualizada`)
   }
 
   const handleRepertoireDeleted = (deletedId: string) => {
@@ -278,8 +316,8 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
     if (selectedRepertoireId === deletedId) {
       setSelectedRepertoireId(null)
     }
-    setToastMessage('Carpeta eliminada del repertorio')
-    setTimeout(() => setToastMessage(null), 3500)
+    router.refresh()
+    showToast('Carpeta eliminada del repertorio')
   }
 
   return (
@@ -334,7 +372,7 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
 
           {/* Botón "+ Nueva Canción" */}
           {isAdmin && (
-            <Link href="/dashboard/songs/new">
+            <Link href={selectedRepertoire ? `/dashboard/songs/new?repertoireId=${selectedRepertoire.id}` : '/dashboard/songs/new'}>
               <Button variant="gradient" className="shadow-md shadow-primary-900/20">
                 <Plus className="w-4 h-4 mr-2" />
                 Nueva Canción
@@ -512,11 +550,33 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
             No se encontraron letras
           </h3>
           <p className="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-6">
-            {songs.length === 0
+            {selectedRepertoire
+              ? `La carpeta «${selectedRepertoire.name}» aún no tiene canciones asignadas o no coinciden con la búsqueda.`
+              : songs.length === 0
               ? 'Aún no hay canciones registradas en la biblioteca.'
               : 'No hay canciones que coincidan con el texto de búsqueda o el filtro seleccionado.'}
           </p>
-          {songs.length === 0 ? (
+          {selectedRepertoire ? (
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {isAdmin && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => setRepertoireToManage(selectedRepertoire)}
+                  >
+                    <Plus className="w-4 h-4 mr-1.5" />
+                    Añadir Canciones a {selectedRepertoire.name}
+                  </Button>
+                  <Link href={`/dashboard/songs/new?repertoireId=${selectedRepertoire.id}`}>
+                    <Button variant="gradient">
+                      <Plus className="w-4 h-4 mr-1.5" />
+                      Nueva Canción en {selectedRepertoire.name}
+                    </Button>
+                  </Link>
+                </>
+              )}
+            </div>
+          ) : songs.length === 0 ? (
             isAdmin && (
               <Link href="/dashboard/songs/new">
                 <Button variant="gradient">
@@ -759,17 +819,32 @@ export function LyricsClient({ initialSongs, initialRepertoires = [] }: LyricsCl
         onClose={() => setSongToDelete(null)}
         onSuccess={(deletedId, title) => {
           setSongs((prev) => prev.filter((s) => s.id !== deletedId))
+          setRepertoires((prev) =>
+            prev.map((r) => ({
+              ...r,
+              songs: r.songs.filter((rs) => rs.songId !== deletedId),
+            }))
+          )
           router.refresh()
-          setToastMessage(`Canción «${title}» eliminada correctamente`)
-          setTimeout(() => setToastMessage(null), 3500)
+          showToast(`Canción «${title}» eliminada correctamente`)
         }}
       />
 
       {/* Notificación Toast Flotante */}
-      {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xl border border-slate-800 dark:border-slate-200 text-xs font-semibold animate-in slide-in-from-bottom duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-2xl border text-xs font-semibold animate-in slide-in-from-bottom duration-200 ${
+            toast.type === 'error'
+              ? 'bg-rose-600 text-white border-rose-500'
+              : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-800 dark:border-slate-200'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-white shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

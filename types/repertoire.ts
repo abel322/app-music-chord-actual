@@ -24,6 +24,9 @@ export interface RepertoireData {
   color: string
   userId?: string | null
   songs: RepertoireSongItem[]
+  _count?: {
+    songs: number
+  }
   createdAt?: string
   updatedAt?: string
 }
