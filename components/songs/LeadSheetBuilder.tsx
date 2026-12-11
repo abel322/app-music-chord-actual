@@ -113,6 +113,10 @@ export function LeadSheetBuilder({
   const [selectedRepertoireId, setSelectedRepertoireId] = useState<string>(initialRepertoireId || '')
   const [isYouTubeModalOpen, setIsYouTubeModalOpen] = useState(false)
 
+  useEffect(() => {
+    setSelectedRepertoireId(initialRepertoireId || '')
+  }, [initialRepertoireId])
+
   const handleCommitTempo = () => {
     let parsed = parseInt(tempoInput, 10)
     if (isNaN(parsed) || parsed < 30) parsed = 30
@@ -568,11 +572,12 @@ export function LeadSheetBuilder({
       {/* Header Superior y Botón de Volver */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="flex items-center gap-3">
-          <Link href="/dashboard/songs/chords">
-            <Button variant="ghost" size="sm" type="button" className="text-slate-600 dark:text-slate-300">
-              <ArrowLeft className="w-4 h-4 mr-1.5" />
-              <span>Cancelar</span>
-            </Button>
+          <Link
+            href={selectedRepertoireId ? `/dashboard/songs/chords?repertoireId=${encodeURIComponent(selectedRepertoireId)}` : '/dashboard/songs/chords'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-slate-600 dark:text-slate-300 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Cancelar</span>
           </Link>
           <div className="h-4 w-px bg-slate-200 dark:bg-slate-800" />
           <div>
@@ -743,7 +748,7 @@ export function LeadSheetBuilder({
           </div>
 
           {/* Carpeta / Repertorio (Opcional al crear canción) */}
-          {!isEditing && repertoires && repertoires.length > 0 && (
+          {!isEditing && (
             <div className="space-y-1 md:col-span-2 lg:col-span-4">
               <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                 <Folder className="w-3.5 h-3.5 text-indigo-500" />
@@ -754,7 +759,7 @@ export function LeadSheetBuilder({
                 onChange={(e) => setSelectedRepertoireId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="">Sin carpeta (Biblioteca general)</option>
+                <option value="">Sin carpeta / Todas (Biblioteca general)</option>
                 {repertoires.map((rep) => (
                   <option key={rep.id} value={rep.id}>
                     📂 {rep.name}

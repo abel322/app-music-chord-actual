@@ -55,7 +55,10 @@ export function middleware(request: NextRequest) {
 
     if (!hasAdminCookie) {
       // Redirigir amablemente al repertorio público de canciones
-      return NextResponse.redirect(new URL('/dashboard/songs/chords', request.url))
+      const redirectPath = pathname === '/dashboard/songs/new'
+        ? '/dashboard/songs/chords?authRequired=1'
+        : '/dashboard/songs/chords'
+      return NextResponse.redirect(new URL(redirectPath, request.url))
     }
     return NextResponse.next()
   }

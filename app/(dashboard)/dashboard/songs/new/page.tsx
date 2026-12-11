@@ -19,13 +19,13 @@ export default async function NewSongPage({
   const { isAdmin } = await getAdminSession()
 
   if (!isAdmin) {
-    redirect('/dashboard/songs/chords')
+    redirect('/dashboard/songs/chords?authRequired=1')
   }
 
   let repertoires: { id: string; name: string; color: string }[] = []
   try {
     await ensureRepertoiresTables()
-    repertoires = await prisma.repertoire.findMany({
+    const rawRepertoires = await prisma.repertoire.findMany({
       orderBy: { updatedAt: 'desc' },
       select: {
         id: true,
@@ -33,6 +33,11 @@ export default async function NewSongPage({
         color: true,
       },
     })
+    repertoires = rawRepertoires.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      color: r.color || 'indigo',
+    }))
   } catch (err) {
     console.error('Error loading repertoires in NewSongPage:', err)
   }

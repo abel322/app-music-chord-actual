@@ -12,7 +12,7 @@ export const metadata = {
 export default async function SongsChordsPage({
   searchParams,
 }: {
-  searchParams?: { repertoireId?: string; folderId?: string }
+  searchParams?: { repertoireId?: string; folderId?: string; authRequired?: string }
 }) {
   let songs: any[] = []
   let repertoires: any[] = []
@@ -79,12 +79,14 @@ export default async function SongsChordsPage({
   }))
 
   const initialRepertoireId = searchParams?.repertoireId || searchParams?.folderId || null
+  const authRequired = searchParams?.authRequired === '1'
 
   return (
     <ChordsClient
       initialSongs={serializedSongs}
       initialRepertoires={serializedRepertoires}
       initialRepertoireId={initialRepertoireId}
+      authRequired={authRequired}
     />
   )
 }

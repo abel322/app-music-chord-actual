@@ -54,19 +54,26 @@ interface ChordsClientProps {
   initialSongs: SerializedSong[]
   initialRepertoires?: RepertoireData[]
   initialRepertoireId?: string | null
+  authRequired?: boolean
 }
 
 const COMMON_KEYS = ['Todas', 'C', 'D', 'E', 'F', 'G', 'A', 'B']
 
-export function ChordsClient({ initialSongs, initialRepertoires = [], initialRepertoireId = null }: ChordsClientProps) {
+export function ChordsClient({
+  initialSongs,
+  initialRepertoires = [],
+  initialRepertoireId = null,
+  authRequired = false,
+}: ChordsClientProps) {
   const router = useRouter()
-  const { isAdmin } = useAuth()
+  const { isAdmin, refreshSession } = useAuth()
   const [songs, setSongs] = useState<SerializedSong[]>(initialSongs)
   const [repertoires, setRepertoires] = useState<RepertoireData[]>(initialRepertoires)
   const [selectedRepertoireId, setSelectedRepertoireId] = useState<string | null>(initialRepertoireId || null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState('Todas')
   const [songToDelete, setSongToDelete] = useState<SerializedSong | null>(null)
+  const [isNavigatingNewSong, setIsNavigatingNewSong] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
 
   const showToast = (message: string, type: 'success' | 'error' = 'success', duration = 3500) => {
@@ -74,6 +81,28 @@ export function ChordsClient({ initialSongs, initialRepertoires = [], initialRep
     setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev))
     }, duration)
+  }
+
+  useEffect(() => {
+    if (authRequired) {
+      showToast('Tu sesión de administrador expiró. Inicia sesión nuevamente para crear canciones.', 'error', 5000)
+      refreshSession()
+    }
+  }, [authRequired, refreshSession])
+
+  const handleNewSong = (repertoireId?: string | null) => {
+    if (isNavigatingNewSong) return
+    setIsNavigatingNewSong(true)
+    const targetUrl = repertoireId
+      ? `/dashboard/songs/new?repertoireId=${encodeURIComponent(repertoireId)}`
+      : '/dashboard/songs/new'
+    router.push(targetUrl)
+    setTimeout(() => {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/dashboard/songs/new')) {
+        window.location.assign(targetUrl)
+      }
+      setIsNavigatingNewSong(false)
+    }, 600)
   }
 
   // Modales de Repertorios
@@ -301,12 +330,15 @@ export function ChordsClient({ initialSongs, initialRepertoires = [], initialRep
 
           {/* Botón "+ Nueva Canción" */}
           {isAdmin && (
-            <Link href={selectedRepertoire ? `/dashboard/songs/new?repertoireId=${selectedRepertoire.id}` : '/dashboard/songs/new'}>
-              <Button variant="gradient" className="shadow-md shadow-primary-900/20">
-                <Plus className="w-4 h-4 mr-1.5" />
-                Nueva Canción
-              </Button>
-            </Link>
+            <button
+              type="button"
+              onClick={() => handleNewSong(selectedRepertoire?.id)}
+              disabled={isNavigatingNewSong}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed bg-gradient-to-r from-primary-600 to-blue-600 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-95 px-4 py-2 shadow-md shadow-primary-900/20 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isNavigatingNewSong ? 'Abriendo...' : 'Nueva Canción'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -507,23 +539,29 @@ export function ChordsClient({ initialSongs, initialRepertoires = [], initialRep
                     <Plus className="w-4 h-4 mr-1.5" />
                     Añadir Canciones a {selectedRepertoire.name}
                   </Button>
-                  <Link href={`/dashboard/songs/new?repertoireId=${selectedRepertoire.id}`}>
-                    <Button variant="gradient">
-                      <Plus className="w-4 h-4 mr-1.5" />
-                      Nueva Canción en {selectedRepertoire.name}
-                    </Button>
-                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleNewSong(selectedRepertoire.id)}
+                    disabled={isNavigatingNewSong}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg font-medium text-sm transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed bg-gradient-to-r from-primary-600 to-blue-600 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-95 px-4 py-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isNavigatingNewSong ? 'Abriendo...' : `Nueva Canción en ${selectedRepertoire.name}`}</span>
+                  </button>
                 </>
               )}
             </div>
           ) : songs.length === 0 ? (
             isAdmin && (
-              <Link href="/dashboard/songs/new">
-                <Button variant="gradient">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Crear Primera Canción
-                </Button>
-              </Link>
+              <button
+                type="button"
+                onClick={() => handleNewSong(null)}
+                disabled={isNavigatingNewSong}
+                className="inline-flex items-center justify-center gap-2 rounded-lg font-medium text-sm transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed bg-gradient-to-r from-primary-600 to-blue-600 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-95 px-4 py-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isNavigatingNewSong ? 'Abriendo...' : 'Crear Primera Canción'}</span>
+              </button>
             )
           ) : (
             <Button
