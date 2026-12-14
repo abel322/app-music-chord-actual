@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { Measure, ChordBeat, LyricMeasureSegment } from '@/types/measure'
+import { Measure, ChordBeat, LyricMeasureSegment, BarsPerLine } from '@/types/measure'
 import {
   getBeatsPerMeasure,
   duplicateMeasure,
@@ -10,6 +10,7 @@ import {
   getCadenceStartPercent,
   getCadenceEndPercent,
   getCadenceDisplayLabels,
+  normalizeBarsPerLine,
 } from '@/lib/measure-utils'
 import { HarmonicProgression, getProgressionChords } from '@/lib/harmonic-theory'
 import {
@@ -87,6 +88,7 @@ function SortableMeasureCell(props: SortableMeasureCellProps) {
 interface MeasureGridProps {
   measures: Measure[]
   timeSignature?: string
+  barsPerLine?: BarsPerLine
   currentKey?: string
   diatonicChords?: string[]
   viewMode?: 'stage' | 'wide'
@@ -111,6 +113,7 @@ interface MeasureGridProps {
 export function MeasureGrid({
   measures,
   timeSignature = '4/4',
+  barsPerLine = 4,
   currentKey = 'C',
   diatonicChords = [],
   viewMode = 'stage',
@@ -224,10 +227,18 @@ export function MeasureGrid({
     onUpdateMeasures(duplicatedList)
   }
 
-  // Agrupar compases en bloques (sistemas musicales: 4 compases por bloque de forma uniforme)
+  // Agrupar compases en bloques según barsPerLine (2, 3 o 4 compases por fila)
   const isWide = viewMode === 'wide'
   const hasLyricSegments = Boolean(lyricSegments && lyricSegments.length > 0)
-  const rowChunk = 4
+  const effectiveBarsPerLine = normalizeBarsPerLine(barsPerLine)
+  const rowChunk = effectiveBarsPerLine
+
+  const stageGridColsClass =
+    effectiveBarsPerLine === 2
+      ? 'grid-cols-2'
+      : effectiveBarsPerLine === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-4'
 
   const rows = useMemo(() => {
     const result: Measure[][] = []
@@ -247,11 +258,11 @@ export function MeasureGrid({
     onUpdateMeasures(updated)
   }
 
-  // Duplicar los últimos 4 compases de la sección
-  const handleDuplicateLast4 = () => {
-    if (measures.length < 4) return
-    const last4 = measures.slice(-4)
-    const updated = duplicateMultipleMeasures(measures, last4)
+  // Duplicar los últimos N compases de la sección (según barsPerLine)
+  const handleDuplicateLastRow = () => {
+    if (measures.length < effectiveBarsPerLine) return
+    const lastBlock = measures.slice(-effectiveBarsPerLine)
+    const updated = duplicateMultipleMeasures(measures, lastBlock)
     onUpdateMeasures(updated)
   }
 
@@ -413,8 +424,8 @@ export function MeasureGrid({
   // Calcular corchetes flotantes superiores de cadencias MANUALES con geometría y wrap precisos
   const cadenceBrackets = useMemo(() => {
     const map: Record<string, CadenceBracketInfo> = {}
-    const desktopCols = viewMode === 'wide' ? 2 : 4
-    const mobileCols = viewMode === 'wide' ? 2 : 4
+    const desktopCols = viewMode === 'wide' ? 2 : effectiveBarsPerLine
+    const mobileCols = viewMode === 'wide' ? 2 : effectiveBarsPerLine
 
     for (let i = 0; i < measures.length; i++) {
       const m = measures[i]
@@ -505,7 +516,7 @@ export function MeasureGrid({
     }
 
     return map
-  }, [measures, timeSignature, viewMode])
+  }, [measures, timeSignature, viewMode, effectiveBarsPerLine])
 
   return (
     <div className="space-y-4">
@@ -525,14 +536,26 @@ export function MeasureGrid({
               const rowStartMeasure = startIdx + 1
               const rowEndMeasure = startIdx + rowMeasures.length
 
-              // Segmento de letra para este bloque de compases
-              const matchingSegment = hasLyricSegments
-                ? lyricSegments?.find(
+              // Segmento(s) de letra cuyo rango inicia dentro de esta fila (evita repetir versos en filas siguientes)
+              const rowSegments = hasLyricSegments
+                ? (lyricSegments || []).filter(
                     (s) =>
-                      (s.startMeasure <= rowStartMeasure && s.endMeasure >= rowStartMeasure) ||
-                      (s.startMeasure >= rowStartMeasure && s.startMeasure <= rowEndMeasure)
+                      s.startMeasure >= rowStartMeasure &&
+                      s.startMeasure <= rowEndMeasure &&
+                      s.text.trim().length > 0
                   )
-                : null
+                : []
+              const matchingSegment =
+                rowSegments.length === 1
+                  ? rowSegments[0]
+                  : rowSegments.length > 1
+                    ? {
+                        id: rowSegments.map((s) => s.id).join('-'),
+                        startMeasure: rowSegments[0].startMeasure,
+                        endMeasure: rowSegments[rowSegments.length - 1].endMeasure,
+                        text: rowSegments.map((s) => s.text.trim()).filter(Boolean).join('\n'),
+                      }
+                    : null
 
               return (
                 <div key={rowIdx} className={cn('relative group/row', isEditing ? 'space-y-1' : 'space-y-0.5')}>
@@ -587,7 +610,7 @@ export function MeasureGrid({
                   <div className={cn(
                     'grid w-full max-w-full',
                     isEditing ? 'pb-0.5' : 'pb-0',
-                    isWide ? 'grid-cols-2 gap-2' : isEditing ? 'grid-cols-4 gap-1.5' : 'grid-cols-4 gap-1',
+                    isWide ? 'grid-cols-2 gap-2' : cn(stageGridColsClass, isEditing ? 'gap-1.5' : 'gap-1'),
                     hasBracket
                       ? 'pt-7 sm:pt-8 gap-y-8 sm:gap-y-9'
                       : isWide
@@ -735,32 +758,32 @@ export function MeasureGrid({
       {isEditing && (
         <div className="flex flex-wrap items-center gap-2 mt-3 w-full">
           <span className="text-xs text-slate-400 font-semibold w-full sm:w-auto">Agregar compases a la sección:</span>
-          {measures.length >= 4 && (
+          {measures.length >= effectiveBarsPerLine && (
             <button
               type="button"
-              onClick={handleDuplicateLast4}
+              onClick={handleDuplicateLastRow}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
-              title="Duplica los últimos 4 compases de la sección y los añade al final con numeración correlativa"
+              title={`Duplica los últimos ${effectiveBarsPerLine} compases de la sección y los añade al final con numeración correlativa`}
             >
               <Copy className="w-3.5 h-3.5" />
-              <span>📋 Duplicar últimos 4 compases</span>
+              <span>📋 Duplicar últimos {effectiveBarsPerLine} compases</span>
             </button>
           )}
           {onAddMeasures && (
             <>
               <button
                 type="button"
-                onClick={() => onAddMeasures(4)}
+                onClick={() => onAddMeasures(effectiveBarsPerLine)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-primary-600 dark:text-primary-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" /> +4 Compases
+                <Plus className="w-3.5 h-3.5" /> +{effectiveBarsPerLine} Compases
               </button>
               <button
                 type="button"
-                onClick={() => onAddMeasures(8)}
+                onClick={() => onAddMeasures(effectiveBarsPerLine * 2)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-primary-600 dark:text-primary-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" /> +8 Compases
+                <Plus className="w-3.5 h-3.5" /> +{effectiveBarsPerLine * 2} Compases
               </button>
               <button
                 type="button"

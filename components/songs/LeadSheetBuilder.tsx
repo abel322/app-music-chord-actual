@@ -37,7 +37,7 @@ import { LeadSheetToolbar, StickyPlaybackTransport } from '@/components/chords/L
 import { SectionCard } from '@/components/chords/SectionCard'
 import { YouTubeLinkModal } from '@/components/songs/YouTubeLinkModal'
 import { useLeadSheetPlayback } from '@/lib/hooks/useLeadSheetPlayback'
-import { SectionMeasures, Measure } from '@/types/measure'
+import { SectionMeasures, Measure, BarsPerLine, SectionLyricPass } from '@/types/measure'
 
 import { 
   ensureSectionMeasures, 
@@ -370,6 +370,37 @@ export function LeadSheetBuilder({
   const handleUpdateSectionTempo = (sectionId: string, newTempo: number | null) => {
     setSections((prev) =>
       prev.map((s) => (s.id === sectionId ? { ...s, tempoOverride: newTempo } : s))
+    )
+  }
+
+  // Modificar cantidad de compases agrupados por línea visual (2, 3 o 4)
+  const handleUpdateSectionBarsPerLine = (sectionId: string, barsPerLine: BarsPerLine) => {
+    setSections((prev) =>
+      prev.map((s) => (s.id === sectionId ? { ...s, barsPerLine } : s))
+    )
+  }
+
+  // Actualizar vueltas de letra y ciclos de una sección
+  const handleUpdateLyricPasses = (
+    sectionId: string,
+    passes: SectionLyricPass[],
+    repeatCycles?: number
+  ) => {
+    setSections((prev) =>
+      prev.map((sec) => {
+        if (sec.id !== sectionId) return sec
+        const cycles = repeatCycles ?? sec.repeatCycles ?? sec.repeatCount ?? 1
+        const passesCount = Math.max(1, passes.length)
+        const totalPasses = passesCount * cycles
+        return {
+          ...sec,
+          lyricPasses: passes,
+          repeatCycles: cycles,
+          repeatCount: totalPasses,
+          lyrics: passes[0]?.lyrics || sec.lyrics || '',
+          segments: passes[0]?.segments,
+        }
+      })
     )
   }
 
@@ -887,6 +918,8 @@ export function LeadSheetBuilder({
               onUpdateSectionKey={handleUpdateSectionKey}
               onUpdateSectionTempo={handleUpdateSectionTempo}
               onUpdateRepeatCount={handleUpdateSectionRepeatCount}
+              onUpdateBarsPerLine={handleUpdateSectionBarsPerLine}
+              onUpdateLyricPasses={handleUpdateLyricPasses}
               onApplyProgression={handleApplyProgression}
               onApplySectionCadence={handleApplySectionCadence}
               onMoveUp={handleMoveSectionUp}

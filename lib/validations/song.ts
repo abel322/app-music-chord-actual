@@ -65,6 +65,7 @@ export const SectionSchema = z.object({
   keySignature: z.string().nullable().optional(),
   repeatCount: z.number().optional(),
   tempoOverride: z.number().nullable().optional(),
+  barsPerLine: z.number().int().min(2).max(4).optional(),
   lines: z.array(LineSchema).optional().default([]),
   measures: z.array(z.any()).optional().default([]),
   guideLyrics: z.string().optional(),

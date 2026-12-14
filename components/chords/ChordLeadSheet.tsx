@@ -36,7 +36,7 @@ import { LeadSheetToolbar } from '@/components/chords/LeadSheetToolbar'
 import { SectionCard } from '@/components/chords/SectionCard'
 import { YouTubeLinkModal } from '@/components/songs/YouTubeLinkModal'
 import { getAudioContext, playTickSound } from '@/lib/hooks/useMetronomeAudio'
-import { SectionMeasures, Measure } from '@/types/measure'
+import { SectionMeasures, Measure, BarsPerLine } from '@/types/measure'
 
 import { 
   ensureSectionMeasures, 
@@ -1246,6 +1246,13 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
     )
   }
 
+  // Modificar cantidad de compases agrupados por línea visual (2, 3 o 4)
+  const handleUpdateSectionBarsPerLine = (sectionId: string, barsPerLine: BarsPerLine) => {
+    setSections((prev) =>
+      prev.map((s) => (s.id === sectionId ? { ...s, barsPerLine } : s))
+    )
+  }
+
   // Agregar una nueva sección completa (Intro, Estrofa, Coro, etc.)
   const handleAddSection = (type: string) => {
     const defaultName = getSectionDefaultName(type).toUpperCase()
@@ -1773,6 +1780,7 @@ export function ChordLeadSheet({ song, repertoireContext }: ChordLeadSheetProps)
               onUpdateSectionKey={handleUpdateSectionKey}
               onUpdateSectionTempo={handleUpdateSectionTempo}
               onUpdateRepeatCount={handleUpdateSectionRepeatCount}
+              onUpdateBarsPerLine={handleUpdateSectionBarsPerLine}
               onApplyProgression={handleApplyProgression}
               onApplySectionCadence={handleApplySectionCadence}
               onMoveUp={handleMoveSectionUp}

@@ -1,7 +1,16 @@
-import { Measure, ChordBeat, SectionMeasures, BeatAccent } from '@/types/measure'
+import { Measure, ChordBeat, SectionMeasures, BeatAccent, BarsPerLine } from '@/types/measure'
 import { transposeChord } from '@/lib/transpose'
 import { CadenceDefinition } from '@/lib/harmonic-theory'
 import { inferMeasureDivision, ensureMeasureSlots } from '@/lib/rhythm-utils'
+
+/**
+ * Normaliza la cantidad de compases por línea visual para una sección (2, 3 o 4; por defecto 4).
+ */
+export function normalizeBarsPerLine(value?: unknown): BarsPerLine {
+  const n = Number(value)
+  if (n === 2 || n === 3 || n === 4) return n
+  return 4
+}
 
 /**
  * Analiza un compás musical y devuelve la cantidad de tiempos (pulsos)
@@ -827,6 +836,7 @@ export function ensureSectionMeasures(
       lines: rawSection.lines,
       repeatCount: rawSection.repeatCount ? Math.max(1, Math.min(64, Number(rawSection.repeatCount))) : 1,
       tempoOverride: rawSection.tempoOverride !== undefined ? (rawSection.tempoOverride ? Number(rawSection.tempoOverride) : null) : null,
+      barsPerLine: normalizeBarsPerLine(rawSection.barsPerLine),
     }
   }
 
@@ -897,6 +907,7 @@ export function ensureSectionMeasures(
     lines: rawSection.lines,
     repeatCount: rawSection.repeatCount ? Math.max(1, Math.min(64, Number(rawSection.repeatCount))) : 1,
     tempoOverride: rawSection.tempoOverride !== undefined ? (rawSection.tempoOverride ? Number(rawSection.tempoOverride) : null) : null,
+    barsPerLine: normalizeBarsPerLine(rawSection.barsPerLine),
   }
 }
 
@@ -1194,6 +1205,7 @@ export function cloneSectionMeasures(
         }))
       : undefined,
     repeatCycles: section.repeatCycles,
+    barsPerLine: normalizeBarsPerLine(section.barsPerLine),
     measures: clonedMeasures,
     lines: section.lines ? JSON.parse(JSON.stringify(section.lines)) : undefined,
   }

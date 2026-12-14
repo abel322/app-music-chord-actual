@@ -12,7 +12,7 @@ import {
   Scissors,
   Link2,
 } from 'lucide-react'
-import { SectionMeasures, Measure, SectionLyricPass, LyricMeasureSegment } from '@/types/measure'
+import { SectionMeasures, Measure, SectionLyricPass, LyricMeasureSegment, BarsPerLine } from '@/types/measure'
 import { getSectionBadge, getSectionChordsPreview } from '@/lib/measure-utils'
 import { getDiatonicChords } from '@/lib/music-theory'
 import { cn } from '@/lib/utils'
@@ -60,6 +60,7 @@ export interface SectionCardProps {
   onUpdateSectionKey?: (sectionId: string, newKey: string | null, transposeChords: boolean) => void
   onUpdateSectionTempo?: (sectionId: string, tempo: number | null) => void
   onUpdateRepeatCount?: (sectionId: string, count: number) => void
+  onUpdateBarsPerLine?: (sectionId: string, barsPerLine: BarsPerLine) => void
   onApplyProgression?: (sectionId: string, prog: any) => void
   onApplySectionCadence?: (sectionId: string, cad: any) => void
   onMoveUp?: (index: number) => void
@@ -115,6 +116,7 @@ export function SectionCard({
   onUpdateSectionKey,
   onUpdateSectionTempo,
   onUpdateRepeatCount,
+  onUpdateBarsPerLine,
   onApplyProgression,
   onApplySectionCadence,
   onMoveUp,
@@ -135,6 +137,11 @@ export function SectionCard({
 }: SectionCardProps) {
   const [isLyricsOpen, setIsLyricsOpen] = useState(false)
   const [activeEditPassIdx, setActiveEditPassIdx] = useState(0)
+
+  const effectiveBarsPerLine: BarsPerLine =
+    section.barsPerLine === 2 || section.barsPerLine === 3 || section.barsPerLine === 4
+      ? section.barsPerLine
+      : 4
 
   const effectiveKey = section.keySignature || globalKey
   const sectionDiatonicChords = React.useMemo(() => {
@@ -239,6 +246,58 @@ export function SectionCard({
     }
   }
 
+  const buildSegmentsForLyrics = (
+    lyricsText: string,
+    step: BarsPerLine,
+    measuresLength: number
+  ): LyricMeasureSegment[] => {
+    const lines = lyricsText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+
+    const totalMeasures = Math.max(step, measuresLength)
+    const numBlocks = Math.max(1, Math.ceil(totalMeasures / step))
+    const linesPerBlock = Math.max(1, Math.ceil(lines.length / numBlocks))
+
+    const newSegments: LyricMeasureSegment[] = []
+    for (let i = 0; i < totalMeasures; i += step) {
+      const start = i + 1
+      const end = Math.min(totalMeasures, i + step)
+      const blockIdx = Math.floor(i / step)
+      const blockLines =
+        blockIdx === numBlocks - 1
+          ? lines.slice(blockIdx * linesPerBlock)
+          : lines.slice(blockIdx * linesPerBlock, (blockIdx + 1) * linesPerBlock)
+      newSegments.push({
+        id: `seg-${Date.now()}-${blockIdx + 1}`,
+        startMeasure: start,
+        endMeasure: end,
+        text: blockLines.join('\n'),
+      })
+    }
+    return newSegments
+  }
+
+  const handleChangeBarsPerLine = (newBars: BarsPerLine) => {
+    onUpdateBarsPerLine?.(section.id, newBars)
+
+    if (onUpdateLyricPasses && effectiveLyricPasses.some((p) => p.segments && p.segments.length > 0)) {
+      const updatedPasses = effectiveLyricPasses.map((p) => {
+        if (!p.segments || p.segments.length === 0) return p
+        const joinedLyrics =
+          p.segments.map((s) => s.text).filter(Boolean).join('\n') || p.lyrics || ''
+        const resegmented = buildSegmentsForLyrics(joinedLyrics, newBars, section.measures.length)
+        return {
+          ...p,
+          segments: resegmented,
+          lyrics: resegmented.map((s) => s.text).filter(Boolean).join('\n') || joinedLyrics,
+        }
+      })
+      onUpdateLyricPasses(section.id, updatedPasses, cyclesCount)
+    }
+  }
+
   const handleSplitCurrentPassIntoSegments = () => {
     const currentPasses: SectionLyricPass[] =
       effectiveLyricPasses.length > 0
@@ -248,28 +307,12 @@ export function SectionCard({
     const targetIdx = Math.max(0, Math.min(activeEditPassIdx, currentPasses.length - 1))
     const currentPass = currentPasses[targetIdx]
     const currentLyrics = currentPass?.lyrics || ''
-    const lines = currentLyrics
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
 
-    const totalMeasures = Math.max(4, section.measures.length)
-    const numBlocks = Math.max(1, Math.ceil(totalMeasures / 4))
-    const linesPerBlock = Math.max(1, Math.ceil(lines.length / numBlocks))
-
-    const newSegments: LyricMeasureSegment[] = []
-    for (let i = 0; i < totalMeasures; i += 4) {
-      const start = i + 1
-      const end = Math.min(totalMeasures, i + 4)
-      const blockIdx = Math.floor(i / 4)
-      const blockLines = lines.slice(blockIdx * linesPerBlock, (blockIdx + 1) * linesPerBlock)
-      newSegments.push({
-        id: `seg-${Date.now()}-${blockIdx + 1}`,
-        startMeasure: start,
-        endMeasure: end,
-        text: blockLines.join('\n'),
-      })
-    }
+    const newSegments = buildSegmentsForLyrics(
+      currentLyrics,
+      effectiveBarsPerLine,
+      section.measures.length
+    )
 
     currentPasses[targetIdx] = {
       ...currentPass,
@@ -367,7 +410,7 @@ export function SectionCard({
 
     const lastSeg = currentSegments[currentSegments.length - 1]
     const nextStart = lastSeg ? lastSeg.endMeasure + 1 : 1
-    const nextEnd = nextStart + 3
+    const nextEnd = nextStart + effectiveBarsPerLine - 1
     const newSeg: LyricMeasureSegment = {
       id: `seg-${Date.now()}-${currentSegments.length + 1}`,
       startMeasure: nextStart,
@@ -774,6 +817,33 @@ export function SectionCard({
                   />
                 </div>
               )}
+
+              {/* Selector Compases por Línea (2, 3 o 4) */}
+              {onUpdateBarsPerLine && (
+                <div
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/80 border border-slate-700/80"
+                  title="Cantidad de compases agrupados por línea visual"
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">
+                    Comp./línea:
+                  </span>
+                  {([2, 3, 4] as const).map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => handleChangeBarsPerLine(count)}
+                      className={cn(
+                        'px-1.5 py-0.5 rounded text-[11px] font-mono font-black transition-all cursor-pointer',
+                        effectiveBarsPerLine === count
+                          ? 'bg-cyan-400 text-slate-950 shadow-xs'
+                          : 'text-slate-300 hover:bg-slate-700'
+                      )}
+                    >
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* FILA 2: Acciones avanzadas (Progresión, Cadencia, Letra) con flex-wrap */}
@@ -984,7 +1054,7 @@ export function SectionCard({
                       title="Dividir automáticamente la letra en bloques (ej. Compases 1-4, 5-8...)"
                     >
                       <Scissors className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>✂️ Dividir Letra por Líneas de Compases (cada 4 compases)</span>
+                      <span>✂️ Dividir Letra por Líneas de Compases (cada {effectiveBarsPerLine} compases)</span>
                     </button>
                   )}
                 </div>
@@ -1186,6 +1256,7 @@ export function SectionCard({
               <MeasureGrid
                 measures={section.measures}
                 timeSignature={section.timeSignature || globalTimeSignature}
+                barsPerLine={effectiveBarsPerLine}
                 currentKey={effectiveKey}
                 diatonicChords={sectionDiatonicChords}
                 viewMode={viewMode}

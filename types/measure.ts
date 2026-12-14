@@ -5,6 +5,8 @@
 
 export type BeatAccent = 'normal' | 'accent' | 'cut' | 'syncopated'
 
+export type BarsPerLine = 2 | 3 | 4
+
 // Catálogo Completo de Subdivisiones a Nivel del Compás Completo
 export type MeasureDivision =
   | 'whole'          // 1 acorde / Redonda (todo el compás)
@@ -121,5 +123,6 @@ export interface SectionMeasures {
   lyricPasses?: SectionLyricPass[] // Múltiples vueltas de letra sobre la misma armonía (Vuelta 1, Vuelta 2...)
   repeatCycles?: number // Número de ciclos completos de repetición (ej. 1, 2, 3, 4...)
   tempoOverride?: number | null // BPM específico para esta sección. Si es null/undefined, hereda song.tempo
+  barsPerLine?: BarsPerLine // Compases agrupados por línea visual (2, 3 o 4; por defecto 4)
   drumGroove?: import('./drum').DrumGrooveData | null // Patrón o groove de batería asignado a esta sección
 }
